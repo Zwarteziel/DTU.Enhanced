@@ -968,6 +968,18 @@ Een speler op reddit (r/GamesEnhanced) meldde drie problemen met 1.1.1.
   - `cd_path` naar de cd-kopie en naar een losse map DTU: spel laden en opslaan, SAVE wordt gemaakt;
   - virtuele controller met Vincents KCONFIG (schuiven = A/D) en zonder KCONFIG, dus de standaard van het spel (schuiven = Z/X).
 
+### 2 december 2026: na 1.1.2 – één klok voor de DOS-tijd
+
+Uit Blade Warrior en SWOTL Enhanced (`swotl-klok-herstel.md`): alle tijd die het DOS-programma ziet, moet uit één klok komen.
+
+**Hoe het zat.** INT 21h 2Ch nam de seconden uit de klok van de pc (`time()`) en de honderdsten uit de eigen klok van het programma (`plat_now`). Die lopen niet in fase, dus de tijd kon bijna een seconde terug- of vooruitspringen. DTU is geen emulator (het spel draait op de echte snelheid en de timer volgt de echte tijd), dus alleen dit deel speelt.
+- 0x10A11B ijkt wachtlussen: telt hoeveel 2Ch-aanroepen in één seconde passen (alleen de seconden, dus geen last).
+- De C-bibliotheek vraagt de tijd op via intdos (0x11945F), in de menu's en tussenschermen honderdduizenden keren.
+
+**Nieuw.** `dos_clock_now()` in dos.c: de tijd van de pc bij het starten plus `plat_now`, de klok van de timer. 2Ch (tijd) en 2Ah (datum) gebruiken die. De tikteller van INT 1Ah kwam al uit `plat_now`. `DTU_CLOCK` (seconden sinds 1970) zet de start vast voor tests.
+
+**Getest.** Headless, 30 s (menu, save laden, opslaan): de oude code gaf één sprong van 0,99 s terug, de nieuwe geen.
+
 ### Volgende stap
 
 1. **Geluid beluisteren op echt Windows**: volume, links/rechts, muziek bij triggers, laden van levels. Zie in de log of er `[dos] ... took` of `[irq] no timer check` staat.

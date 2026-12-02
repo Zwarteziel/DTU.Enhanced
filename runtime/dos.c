@@ -37,8 +37,18 @@ static find_state fs[8];
 
 static int find_ci(const char *dir, const char *name, char *out, size_t outlen);
 
+/* The time of day the game sees (int 21h 2Ah, 2Ch): the time of the PC when the
+   program started, then the program's own monotonic clock (plat_now, the clock of
+   the timer interrupts too). DTU_CLOCK=seconds since 1970 sets the start (tests). */
+static double clock_base;
+double dos_clock_now(void) { return clock_base + plat_now(); }
+
 void dos_init(void)
 {
+    {
+        const char *e = getenv("DTU_CLOCK");
+        clock_base = (e ? atof(e) : (double)time(NULL)) - plat_now();
+    }
     for (int i = 0; i < MAXH; i++) htab[i] = -1;
     htab[0] = 0; htab[1] = 1; htab[2] = 2; htab[3] = -1; htab[4] = -1;
     strcpy(hname[0], "stdin"); strcpy(hname[1], "stdout"); strcpy(hname[2], "stderr");
@@ -263,11 +273,17 @@ static void dos_int21_call(dtu_regs *r)
     case 0x2F: EBX = dta_addr; break;
     case 0x25: dpmi_set_vector(AL, EDX); break;
     case 0x35: EBX = dpmi_get_vector(AL); break;
-    case 0x2A: { time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    case 0x2A: { time_t t = (time_t)dos_clock_now(); struct tm tm; localtime_r(&t, &tm);
         CX = (uint16_t)(tm.tm_year + 1900); DH = (uint8_t)(tm.tm_mon + 1); DL = (uint8_t)tm.tm_mday; AL = (uint8_t)tm.tm_wday; break; }
-    case 0x2C: { io_idle_poll(); time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
-        double f = plat_now();
-        CH = (uint8_t)tm.tm_hour; CL = (uint8_t)tm.tm_min; DH = (uint8_t)tm.tm_sec; DL = (uint8_t)((int)(f * 100) % 100); break; }
+    case 0x2C: {
+        /* hours, minutes, seconds and hundredths from one reading of one clock, so
+           that they move together as on a real PC (before 1.1.3 the seconds came
+           from the clock of the PC and the hundredths from the program's own clock:
+           the time could jump up to a second forward or back) */
+        io_idle_poll();
+        double n = dos_clock_now(); time_t t = (time_t)n; struct tm tm; localtime_r(&t, &tm);
+        CH = (uint8_t)tm.tm_hour; CL = (uint8_t)tm.tm_min; DH = (uint8_t)tm.tm_sec;
+        DL = (uint8_t)((int)((n - (double)t) * 100.0) % 100); break; }
     case 0x2B: case 0x2D: AL = 0; break;
     case 0x30: EAX = 0x00001606; /* DOS 6.22 */ EBX = 0; ECX = 0; break;
     case 0x33: DL = 0; break;
