@@ -30,11 +30,11 @@ typedef struct {
     float mouse_speed, mouse_vertical;
     int menu_pointer;
     int volume;
-    int fps_limit, show_fps, physics_fps, menu_key_delay, ladder_fix, sprite_fix, persp_objects, far_detail, weapon_light, smooth_anim, dialog_keys, full_3d, creature_floor, step_gap, hit_sounds, music_hold;
+    int fps_limit, show_fps, physics_fps, menu_key_delay, ladder_fix, sprite_fix, persp_objects, far_detail, weapon_light, smooth_anim, dialog_keys, full_3d, creature_floor, step_gap, hit_sounds, music_hold, walk_speed;
     char args[256], cd_path[1024];
 } Config;
 
-static Config cfg = { 0, 1280, 960, SHADER_CRT_AUTO, 2, 1, 1, 1.0f, 1.25f, 1, 100, 60, 1, 20, 300, 1, 1, 1, 1, 1, 1, 1, 1, 1, 200, 1, 1, "-nosound", "" };
+static Config cfg = { 0, 1280, 960, SHADER_CRT_AUTO, 2, 1, 1, 1.0f, 1.25f, 1, 100, 60, 1, 20, 300, 1, 1, 1, 1, 1, 1, 1, 1, 1, 200, 1, 1, 100, "-nosound", "" };
 static SDL_Window *win;
 static CrtGL *gl;
 static SDL_Renderer *ren;          /* fallback without OpenGL 3.3 */
@@ -129,6 +129,8 @@ static const char *INI_TEXT =
     ";     music fades out and waits, and fades back in when loading is done,\n"
     ";     instead of stuttering; 0 = original\n"
     "music_hold = %d\n"
+    "; walking and strafing speed of the player in percent (100 = original)\n"
+    "walk_speed = %d\n"
     "; arguments for the game (DTU -help lists them)\n"
     "args = %s\n"
     "; folder with the contents of the CD-ROM (the CD root or its folder DTU).\n"
@@ -212,13 +214,13 @@ static void load_config(const char *path)
         f = fopen(path, "w");
         if (f) {
             fprintf(f, INI_TEXT, cfg.fullscreen, cfg.width, cfg.height, shader_names[cfg.shader],
-                    scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer, cfg.volume, cfg.physics_fps, cfg.ladder_fix, cfg.menu_key_delay, cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.dialog_keys, cfg.full_3d, cfg.creature_floor, cfg.step_gap, cfg.hit_sounds, cfg.music_hold, cfg.args, cfg.cd_path);
+                    scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer, cfg.volume, cfg.physics_fps, cfg.ladder_fix, cfg.menu_key_delay, cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.dialog_keys, cfg.full_3d, cfg.creature_floor, cfg.step_gap, cfg.hit_sounds, cfg.music_hold, cfg.walk_speed, cfg.args, cfg.cd_path);
             pad_write_config(f);
             fclose(f);
         }
         return;
     }
-    int seen_menu_pointer = 0, seen_weapon_light = 0, seen_smooth = 0, seen_dialog = 0, seen_full = 0, seen_ladder = 0, seen_floor = 0, seen_step = 0, seen_hit = 0, seen_music = 0, seen_pad = 0;
+    int seen_menu_pointer = 0, seen_weapon_light = 0, seen_smooth = 0, seen_dialog = 0, seen_full = 0, seen_ladder = 0, seen_floor = 0, seen_step = 0, seen_hit = 0, seen_music = 0, seen_walk = 0, seen_pad = 0;
     while (fgets(line, sizeof line, f)) {
         char *eq = strchr(line, '=');
         if (line[0] == ';' || line[0] == '[' || !eq) continue;
@@ -236,6 +238,7 @@ static void load_config(const char *path)
         if (!strcmp(k, "footstep_gap")) seen_step = 1;
         if (!strcmp(k, "hit_sounds")) seen_hit = 1;
         if (!strcmp(k, "music_hold")) seen_music = 1;
+        if (!strcmp(k, "walk_speed")) seen_walk = 1;
         if (pad_config(k, v)) continue;
         if (!strcmp(k, "fullscreen")) cfg.fullscreen = atoi(v);
         else if (!strcmp(k, "width")) cfg.width = atoi(v) >= 320 ? atoi(v) : cfg.width;
@@ -255,6 +258,7 @@ static void load_config(const char *path)
         else if (!strcmp(k, "footstep_gap")) { int g = atoi(v); cfg.step_gap = g < 0 ? 0 : g > 2000 ? 2000 : g; }
         else if (!strcmp(k, "hit_sounds")) cfg.hit_sounds = atoi(v) != 0;
         else if (!strcmp(k, "music_hold")) cfg.music_hold = atoi(v) != 0;
+        else if (!strcmp(k, "walk_speed")) { int w = atoi(v); cfg.walk_speed = w < 50 ? 50 : w > 200 ? 200 : w; }
         else if (!strcmp(k, "perspective_objects")) cfg.persp_objects = atoi(v) != 0;
         else if (!strcmp(k, "sprite_fix")) cfg.sprite_fix = atoi(v) != 0;
         else if (!strcmp(k, "menu_key_delay")) cfg.menu_key_delay = atoi(v) > 0 ? atoi(v) : 0;
@@ -269,14 +273,14 @@ static void load_config(const char *path)
     }
     fclose(f);
     /* settings of newer versions that this INI file does not have yet: added at the end */
-    if (!seen_menu_pointer || !seen_weapon_light || !seen_smooth || !seen_dialog || !seen_full || !seen_ladder || !seen_floor || !seen_step || !seen_hit || !seen_music || !seen_pad) {
+    if (!seen_menu_pointer || !seen_weapon_light || !seen_smooth || !seen_dialog || !seen_full || !seen_ladder || !seen_floor || !seen_step || !seen_hit || !seen_music || !seen_walk || !seen_pad) {
         f = fopen(path, "a");
         if (!f) return;
         fprintf(f, "\n; added by version %s\n", DTU_VERSION);
         if (!seen_menu_pointer)
             fprintf(f, "[mouse]\n; 1 = a pointer in the text menus (main menu, Load Game, Options): point and\n"
                        ";     click, right button = back; 0 = original (mouse motion moves the selection)\nmenu_pointer = %d\n", cfg.menu_pointer);
-        if (!seen_weapon_light || !seen_smooth || !seen_dialog || !seen_full || !seen_ladder || !seen_floor || !seen_step || !seen_hit || !seen_music) fprintf(f, "[game]\n");
+        if (!seen_weapon_light || !seen_smooth || !seen_dialog || !seen_full || !seen_ladder || !seen_floor || !seen_step || !seen_hit || !seen_music || !seen_walk) fprintf(f, "[game]\n");
         if (!seen_weapon_light)
             fprintf(f, "; 1 = your weapon no longer turns black for a moment while you attack (its\n"
                        ";     light overflowed, in DOS as well); 0 = original\nweapon_light = %d\n", cfg.weapon_light);
@@ -307,6 +311,8 @@ static void load_config(const char *path)
             fprintf(f, "; 1 = while the game loads (a level, a saved game, the menu after dying) the\n"
                        ";     music fades out and waits, and fades back in when loading is done,\n"
                        ";     instead of stuttering; 0 = original\nmusic_hold = %d\n", cfg.music_hold);
+        if (!seen_walk)
+            fprintf(f, "; walking and strafing speed of the player in percent (100 = original)\nwalk_speed = %d\n", cfg.walk_speed);
         if (!seen_pad) pad_write_config(f);
         fclose(f);
         dtu_log("[sdl] new settings added to %s", path);
@@ -747,6 +753,7 @@ int main(int argc, char **argv)
     { extern uint32_t dtu_step_gap; dtu_step_gap = (uint32_t)cfg.step_gap; }
     { extern uint32_t dtu_sound_fallback; dtu_sound_fallback = (uint32_t)cfg.hit_sounds; }
     { extern int sos_music_hold; sos_music_hold = cfg.music_hold; }
+    { extern int32_t dtu_walk_speed; dtu_walk_speed = 0x10000 * cfg.walk_speed / 100; }
     if (getenv("DTU_VERBOSE")) dtu_verbose = atoi(getenv("DTU_VERBOSE"));
     dtu_log("[sdl] fps limit %d (0 = none), physics as at %d fps (0 = original), mouse speed %.2f (vertical x%.2f), menu key delay %d ms", cfg.fps_limit, cfg.physics_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_key_delay);
     dtu_core_init(gargc, gargv);

@@ -67,6 +67,9 @@ extern dtu_double_lines
 extern dtu_phys_scale
 extern dtu_creature_floor
 extern dtu_step_gap
+extern dtu_model_max_depth
+extern dtu_model_depth_skips
+extern dtu_walk_speed
 extern dtu_sound_fallback
 extern dtu_sound_fb_now
 extern dtu_menu_ver_str

@@ -968,7 +968,7 @@ Een speler op reddit (r/GamesEnhanced) meldde drie problemen met 1.1.1.
   - `cd_path` naar de cd-kopie en naar een losse map DTU: spel laden en opslaan, SAVE wordt gemaakt;
   - virtuele controller met Vincents KCONFIG (schuiven = A/D) en zonder KCONFIG, dus de standaard van het spel (schuiven = Z/X).
 
-### 2 december 2026: na 1.1.2 – één klok voor de DOS-tijd
+### 2 december 2026: versie 1.1.3 (1) – één klok voor de DOS-tijd
 
 Uit Blade Warrior en SWOTL Enhanced (`swotl-klok-herstel.md`): alle tijd die het DOS-programma ziet, moet uit één klok komen.
 
@@ -979,6 +979,37 @@ Uit Blade Warrior en SWOTL Enhanced (`swotl-klok-herstel.md`): alle tijd die het
 **Nieuw.** `dos_clock_now()` in dos.c: de tijd van de pc bij het starten plus `plat_now`, de klok van de timer. 2Ch (tijd) en 2Ah (datum) gebruiken die. De tikteller van INT 1Ah kwam al uit `plat_now`. `DTU_CLOCK` (seconden sinds 1970) zet de start vast voor tests.
 
 **Getest.** Headless, 30 s (menu, save laden, opslaan): de oude code gaf één sprong van 0,99 s terug, de nieuwe geen.
+
+### 2–4 december 2026: botsingen van wezens onderzocht (niets veranderd)
+
+Een speler op reddit: je blijft hangen achter stoelen, en vijanden blijven in deuropeningen steken en stapelen zich op.
+
+**Speler en meubels.**
+- Dezelfde route langs een stoel en een tafel in de Yawning Portal: origineel op 20 fps, onze natuurkunde op 20 fps, origineel en onze natuurkunde op 60 fps. In alle vier glijdt de speler om de stoel heen en stopt hij op dezelfde plek (tegen een gast). Onze aanpassingen maken het dus niet erger.
+- Testhaken (headless): `DTU_OBJDUMP=frame` (alle objecten), `DTU_PTRACE=n` (positie en kijkrichting van de speler, en elk wezen elke n beelden).
+- Objecten (0x1DF bytes): +4 soort (2 wezen, 4 speler, 0x12 meubel), +5 id, +0xE segment, +0x14 positie, +0x20 en +0x44 twee oriëntaties, +0x68 grootte, +0x170/+0x172 animatiereeks en -beeld.
+- DTU heeft eigen botsingsvormen: 0x748D9 geeft voor modellen met pm+0xB4 bit 0 de maten uit tabellen per animatiebeeld (pm+0x98, +0x9C, +0xA0, verschuiving pm+0x88). Anders is alles de grootte van het object. De natuurkunde (0x9DCA0) halveert de straal van wat beweegt (0x9DF39).
+- Gemeten tegen het getekende model (verste punt opzij): stoel 7,7 tegen 5,6, tafel 11,8 tegen 11,2, ton 4,5 tegen 4,4. Kobold: grootste tabelwaarde 9,9, lijf met wapen 6,7.
+
+**Wezens (saves van Vincent).**
+- Kobold achter een pilaar: staat volkomen stil in reeks 3 (beelden 20–24, wachten), niet in de loopreeks. Hij ziet de speler niet en loopt pas na een willekeurige tijd verder. In 17 s: origineel op 20 fps 2 van 4 keer los, 60 fps 1 van 4, met een kleinere botsingsstraal voor wezens (60%) 1 van 4.
+- Skeletten die volgen: dat gaat goed. Een groep van vier stond 25 s in de loopreeks op één punt, de middelpunten 0,0 tot 0,3 uit elkaar: wezens houden elkaar dus niet tegen, iets vóór hen wel (vermoedelijk een dichte deur; wezens openen geen deuren). Ook op 20 fps en met een straal van 60% of 40%.
+- Kobolds rennen naar de rand boven een ladder en blijven daar: ze kunnen geen ladders gebruiken.
+
+**Conclusie.** Het is de AI van het origineel, niet de botsingsmaat. Een proefinstelling voor de straal van wezens (vermenigvuldiging op 0x9DF39) hielp nergens en is weer verwijderd.
+
+### 5 december 2026: versie 1.1.3 (2) – kapotte modellen, loopsnelheid
+
+**Geen crash meer bij een kapot model.** Een speler crashte bij de herberg en de markt. Zijn log (1.1.2, zelfbouw) wees naar g3_start_instance_matrix (0xEA833): de instance-stack (20 niveaus, diepte op 0x14C1D0) was vol, de `int 3` op 0xEA850 sloeg aan en daarna overschreef het spel de diepteteller zelf. De terugkeeradressen op de stack wezen naar de recursieve tekenaar van onderdelen van een model (0x66F68, kinderen uit de lijst op pm+0xB0). Oorzaak bleek een verkeerde cd-image met kapotte bestanden.
+- Vervanging op 0x6702A: is de diepte `dtu_model_max_depth` (18) of meer, dan wordt het kind overgeslagen en geteld. io.c meldt dat hooguit één keer per minuut: `[render] ... part(s) of a 3D model nested too deep were skipped ...` met de raad de spel- en cd-bestanden te controleren.
+- Headless `--model-depth N` voor tests. Met N = 1 verdwijnen onderdelen en meldt de log het; met 18 komt het in gewone levels niet voor.
+- Ook nagespeeld zonder kapotte bestanden: nieuw personage (menselijke vrouw, fighter), Khelben, Waterdeep, markt, een wapen kopen. Geen crash. Daarvoor zijn de modelbestanden per personage nodig (H?F.COW enz. op de cd; `HFF.EGG` = human female fighter).
+
+**Loopsnelheid.** Nieuwe instelling `walk_speed` onder `[game]` (procent, 50–200, standaard 100 = origineel), headless `--walk-speed N`.
+- De spelerupdate (0x2C020) telt de stuwkracht op bij de snelheid met vm_vec_scale_add2 (0xD6FA2): vooruit/achteruit en klimmen met [0x1E9A7C] (0x2C23B), zijwaarts met [0x1E9A74] (0x2C2C7, en 0x2C314 tijdens het klimmen). Daar wordt de waarde vermenigvuldigd met `dtu_walk_speed`/65536.
+- Gemeten in een rechte gang (kobold lair, 1,5 s vooruit): topsnelheid 35,2 / 50,4 / 72,4 / 91,8 bij 70 / 100 / 150 / 200%, afstand 43 / 60 / 86 / 112. Zijwaarts 0,4 s: 2,6 / 3,7 / 5,3 bij 70 / 100 / 150%.
+
+**Getest.** Headless als boven; de Windows-versie uit de zip onder Wine: voorbereiden, laden met `walk_speed` 100 en 150, de instellingen worden aan een bestaand ini-bestand toegevoegd.
 
 ### Volgende stap
 

@@ -298,6 +298,15 @@ void render_sprite_check(dtu_regs *r)
    a timer of their own. Here a creature's footstep is skipped if its previous one
    started less than dtu_step_gap ms ago. EBP = the object; EAX = 1 to skip. */
 extern uint32_t dtu_step_gap;
+
+/* the nesting limit for the submodels of a polygon model (loc_6702A); the
+   game's instance stack holds 20 levels. Skipped children are counted and
+   reported by io.c (a corrupt model: a bad copy of the CD). */
+int32_t dtu_model_max_depth = 18;
+uint32_t dtu_model_depth_skips;
+
+/* walk_speed: the player's walking and strafing thrust x dtu_walk_speed/65536 (loc_2C23B, loc_2C2C7, loc_2C314) */
+int32_t dtu_walk_speed = 0x10000;
 static double step_time[MAXOBJ] BIG;
 void render_step_sound(dtu_regs *r)
 {

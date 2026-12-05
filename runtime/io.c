@@ -1,6 +1,7 @@
 /* Undermountain Enhanced - I/O ports, PIT timer, keyboard, mouse, headless driver */
 #define _GNU_SOURCE
 #include "dtu.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "platform.h"
@@ -406,6 +407,37 @@ void dtu_frame_hook(dtu_stack *s)
             done = 1;
             uint32_t ret = dtu_c_call_proc3(s, a, x, y, z);
             dtu_log("[test] called %08X(%X, %X, %X) -> %X", a, x, y, z, ret);
+        }
+    }
+    {   /* test: DTU_OBJDUMP=frame dumps the objects once; DTU_PTRACE=every logs the player's position */
+        static int init; static long dumpf = -1, every;
+        if (!init) { init = 1; const char *e = getenv("DTU_OBJDUMP"); if (e) dumpf = strtol(e, 0, 10); e = getenv("DTU_PTRACE"); if (e) every = strtol(e, 0, 10); }
+        if (dumpf >= 0 && (long)frame_count == dumpf) {
+            for (int i = 0; i < 600; i++) {
+                const uint8_t *o = (const uint8_t *)DATA(0x2B0614 + i * 0x1DF);
+                if (o[4] == 0xFF) continue;
+                char hex[0x1DF * 3 + 1]; for (int k = 0; k < 0x1DF; k++) sprintf(hex + 3 * k, "%02X ", o[k]);
+                dtu_log("[obj] %3d %s", i, hex);
+            }
+        }
+        if (every > 0 && frame_count % every == 0) {
+            for (int i = 0; i < 600; i++) {
+                const uint8_t *o = (const uint8_t *)DATA(0x2B0614 + i * 0x1DF);
+                if (o[4] != 2) continue;
+                const int32_t *q = (const int32_t *)(o + 0x14);
+                dtu_log("[ctrace] %lu obj %d id %d %.2f %.2f %.2f seg %d seq %d fr %d", frame_count, i, o[5], q[0] / 65536.0, q[1] / 65536.0, q[2] / 65536.0, *(int16_t *)(o + 0xE), *(int16_t *)(o + 0x170), *(int16_t *)(o + 0x172));
+            }
+
+            uint32_t po = *(volatile uint32_t *)DATA(0x30DF14);
+            if (po) { const int32_t *p = (const int32_t *)((uint8_t *)PTR(po) + 0x14); const int32_t *fv = (const int32_t *)((uint8_t *)PTR(po) + 0x38); dtu_log("[ptrace] %lu %.2f %.2f %.2f seg %d fv %.3f %.3f", frame_count, p[0] / 65536.0, p[1] / 65536.0, p[2] / 65536.0, *(int16_t *)((uint8_t *)PTR(po) + 0xE), fv[0] / 65536.0, fv[2] / 65536.0); }
+        }
+    }
+    {   /* a model nested deeper than the game can draw (see loc_6702A): say so once per minute */
+        extern uint32_t dtu_model_depth_skips;
+        static uint32_t told; static double told_at = -100;
+        if (dtu_model_depth_skips != told && now() - told_at > 60) {
+            dtu_log("[render] %u part(s) of a 3D model nested too deep were skipped: the model is corrupt; check the game and CD files (a bad copy or image of the CD?)", dtu_model_depth_skips - told);
+            told = dtu_model_depth_skips; told_at = now();
         }
     }
     if (io_frame_shots[1] > 0 && now() >= io_frame_shots[0] && now() < io_frame_shots[1]) dtu_screenshot("frame");   /* complete frames (tests) */

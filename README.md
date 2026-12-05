@@ -2,7 +2,7 @@
 
 # Descent to Undermountain Enhanced
 
-Version 1.1.2
+Version 1.1.3
 
 DTU Enhanced is a native Windows version of **Descent to Undermountain** 
 a 1998 MS-DOS game made by Interplay. It fixes a number of long-standing
@@ -31,6 +31,7 @@ minute). You can also build everything yourself (see *Building*).
 - Fixed original bug where using ladders got you stuck;
 - Dialogs can be selected with number keys;
 - Game controller support;
+- Adjustable walking speed (`walk_speed` in the ini file);
 - Detection of the game's version and patch support if game is pre-v1.3.
 
 

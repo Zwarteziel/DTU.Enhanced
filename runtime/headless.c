@@ -65,6 +65,8 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--no-ladder-fix")) io_ladder_fix = 0;
         else if (!strcmp(argv[i], "--orig-music")) { extern int sos_music_hold; sos_music_hold = 0; }
         else if (!strcmp(argv[i], "--orig-hit-sounds")) { extern uint32_t dtu_sound_fallback; dtu_sound_fallback = 0; }
+        else if (!strcmp(argv[i], "--walk-speed") && i + 1 < argc) { extern int32_t dtu_walk_speed; dtu_walk_speed = 0x10000 * atoi(argv[++i]) / 100; }
+        else if (!strcmp(argv[i], "--model-depth") && i + 1 < argc) { extern int32_t dtu_model_max_depth; dtu_model_max_depth = atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--step-gap") && i + 1 < argc) { extern uint32_t dtu_step_gap; dtu_step_gap = (uint32_t)atoi(argv[++i]); }
         else if (!strcmp(argv[i], "--orig-creatures")) { extern uint32_t dtu_creature_floor; dtu_creature_floor = 0; }
         else if (!strcmp(argv[i], "--orig-lines")) { extern uint32_t dtu_double_lines; dtu_double_lines = 1; }
