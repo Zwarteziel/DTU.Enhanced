@@ -1011,7 +1011,9 @@ Een speler op reddit: je blijft hangen achter stoelen, en vijanden blijven in de
 
 **Getest.** Headless als boven; de Windows-versie uit de zip onder Wine: voorbereiden, laden met `walk_speed` 100 en 150, de instellingen worden aan een bestaand ini-bestand toegevoegd.
 
-### 6 december 2026: versie 1.1.4 – de map "enhanced" hoort bij de exe, opgeruimd ini-bestand
+### 6 december 2026: versie 1.1.3 (3) – de map "enhanced" hoort bij de exe, opgeruimd ini-bestand
+
+Op verzoek van Vincent blijft dit versie 1.1.3: die was nog niet uitgebracht, dus de release bevat alles van 1.1.3 (1) tot en met (3).
 
 **walk_speed deed niets bij Vincent.** Zijn log liet een geladen object met 81.222 relocaties zien, het aantal van 1.1.2; met 1.1.3 zijn het er 81.228. Hij had alleen de nieuwe `DTU-Enhanced.exe` gekopieerd. Zijn map `enhanced\recomp` was nog van 1.1.0. Het programma zag dat het veranderd was en bereidde het spel opnieuw voor, maar met de oude vervangingen: zonder de haken voor `walk_speed`, en ook zonder de oplossing van 1.1.1 voor de crash bij het sterven.
 - Nieuw: `build-release.sh` zet `enhanced\recomp\version.txt` met de versie in de zip. `selfbuild.c` controleert die vóór het voorbereiden. Wijkt hij af of ontbreekt hij, dan komt er een melding: pak de hele zip van deze versie uit, met de map "enhanced".
