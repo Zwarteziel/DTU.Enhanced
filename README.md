@@ -2,7 +2,7 @@
 
 # Descent to Undermountain Enhanced
 
-Version 1.1.3
+Version 1.1.4
 
 DTU Enhanced is a native Windows version of **Descent to Undermountain** 
 a 1998 MS-DOS game made by Interplay. It fixes a number of long-standing
@@ -68,6 +68,9 @@ minute). You can also build everything yourself (see *Building*).
    is prepared from your `DTUGAME.EXE`; the result is kept in
    `enhanced\cache` and made again only when `DTUGAME.EXE` or the program
    changes. `enhanced\cache\build.log` tells what happened.
+
+To update, unpack the whole zip of the new version over the old one, including
+the folder `enhanced`: the program checks that this folder belongs to it.
 
 On first start the program writes `dtu-enhanced.ini` next to the exe. All
 settings are in that file, each with a short explanation; every improvement can

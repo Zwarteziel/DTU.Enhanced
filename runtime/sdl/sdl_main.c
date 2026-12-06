@@ -206,39 +206,42 @@ static void trim(char *s)
     memmove(s, b, strlen(b) + 1);
 }
 
+/* the whole settings file, with the current values */
+static int write_config(const char *path)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) return 0;
+    fprintf(f, INI_TEXT, cfg.fullscreen, cfg.width, cfg.height, shader_names[cfg.shader],
+            scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer, cfg.volume, cfg.physics_fps, cfg.ladder_fix, cfg.menu_key_delay, cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.dialog_keys, cfg.full_3d, cfg.creature_floor, cfg.step_gap, cfg.hit_sounds, cfg.music_hold, cfg.walk_speed, cfg.args, cfg.cd_path);
+    pad_write_config(f);
+    return fclose(f) == 0;
+}
+
+/* every setting of INI_TEXT; a file without one of them is written anew */
+static const char *const ini_keys[] = {
+    "fullscreen", "width", "height", "shader", "scale", "aspect", "vsync", "fps_limit", "show_fps",
+    "speed", "vertical", "menu_pointer", "volume", "physics_fps", "ladder_fix", "menu_key_delay",
+    "sprite_fix", "perspective_objects", "far_detail", "weapon_light", "smooth_animation", "dialog_keys",
+    "full_lines_3d", "creature_floor", "footstep_gap", "hit_sounds", "music_hold", "walk_speed",
+    "args", "cd_path", "controller",
+};
+#define N_INI_KEYS (int)(sizeof ini_keys / sizeof ini_keys[0])
+
 static void load_config(const char *path)
 {
     FILE *f = fopen(path, "r");
     char line[1200];
-    if (!f) {
-        f = fopen(path, "w");
-        if (f) {
-            fprintf(f, INI_TEXT, cfg.fullscreen, cfg.width, cfg.height, shader_names[cfg.shader],
-                    scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer, cfg.volume, cfg.physics_fps, cfg.ladder_fix, cfg.menu_key_delay, cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.dialog_keys, cfg.full_3d, cfg.creature_floor, cfg.step_gap, cfg.hit_sounds, cfg.music_hold, cfg.walk_speed, cfg.args, cfg.cd_path);
-            pad_write_config(f);
-            fclose(f);
-        }
-        return;
-    }
-    int seen_menu_pointer = 0, seen_weapon_light = 0, seen_smooth = 0, seen_dialog = 0, seen_full = 0, seen_ladder = 0, seen_floor = 0, seen_step = 0, seen_hit = 0, seen_music = 0, seen_walk = 0, seen_pad = 0;
+    if (!f) { write_config(path); return; }
+    int seen[N_INI_KEYS] = { 0 }, old_layout = 0, sections = 0;
     while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "; added by version", 18)) old_layout = 1;      /* settings appended by 0.2.23 .. 1.1.3 */
+        if (line[0] == '[') sections++;
         char *eq = strchr(line, '=');
         if (line[0] == ';' || line[0] == '[' || !eq) continue;
         *eq = 0;
         char *k = line, *v = eq + 1;
         trim(k); trim(v);
-        if (!strcmp(k, "menu_pointer")) seen_menu_pointer = 1;
-        if (!strcmp(k, "weapon_light")) seen_weapon_light = 1;
-        if (!strcmp(k, "smooth_animation")) seen_smooth = 1;
-        if (!strcmp(k, "controller")) seen_pad = 1;
-        if (!strcmp(k, "dialog_keys")) seen_dialog = 1;
-        if (!strcmp(k, "full_lines_3d")) seen_full = 1;
-        if (!strcmp(k, "ladder_fix")) seen_ladder = 1;
-        if (!strcmp(k, "creature_floor")) seen_floor = 1;
-        if (!strcmp(k, "footstep_gap")) seen_step = 1;
-        if (!strcmp(k, "hit_sounds")) seen_hit = 1;
-        if (!strcmp(k, "music_hold")) seen_music = 1;
-        if (!strcmp(k, "walk_speed")) seen_walk = 1;
+        for (int i = 0; i < N_INI_KEYS; i++) if (!strcmp(k, ini_keys[i])) seen[i] = 1;
         if (pad_config(k, v)) continue;
         if (!strcmp(k, "fullscreen")) cfg.fullscreen = atoi(v);
         else if (!strcmp(k, "width")) cfg.width = atoi(v) >= 320 ? atoi(v) : cfg.width;
@@ -272,50 +275,19 @@ static void load_config(const char *path)
         else if (!strcmp(k, "scale")) { for (int i = 0; i < 3; i++) if (!SDL_strcasecmp(v, scale_names[i])) cfg.scale = i; }
     }
     fclose(f);
-    /* settings of newer versions that this INI file does not have yet: added at the end */
-    if (!seen_menu_pointer || !seen_weapon_light || !seen_smooth || !seen_dialog || !seen_full || !seen_ladder || !seen_floor || !seen_step || !seen_hit || !seen_music || !seen_walk || !seen_pad) {
-        f = fopen(path, "a");
-        if (!f) return;
-        fprintf(f, "\n; added by version %s\n", DTU_VERSION);
-        if (!seen_menu_pointer)
-            fprintf(f, "[mouse]\n; 1 = a pointer in the text menus (main menu, Load Game, Options): point and\n"
-                       ";     click, right button = back; 0 = original (mouse motion moves the selection)\nmenu_pointer = %d\n", cfg.menu_pointer);
-        if (!seen_weapon_light || !seen_smooth || !seen_dialog || !seen_full || !seen_ladder || !seen_floor || !seen_step || !seen_hit || !seen_music || !seen_walk) fprintf(f, "[game]\n");
-        if (!seen_weapon_light)
-            fprintf(f, "; 1 = your weapon no longer turns black for a moment while you attack (its\n"
-                       ";     light overflowed, in DOS as well); 0 = original\nweapon_light = %d\n", cfg.weapon_light);
-        if (!seen_smooth)
-            fprintf(f, "; 1 = creatures and your weapon move smoothly between the key frames of\n"
-                       ";     their animations (15 per second); 0 = original (in steps)\nsmooth_animation = %d\n", cfg.smooth_anim);
-        if (!seen_dialog)
-            fprintf(f, "; 1 = choose answers in conversations with the keys 1..9 and 0; 0 = original\ndialog_keys = %d\n", cfg.dialog_keys);
-        if (!seen_full)
-            fprintf(f, "; 1 = the 3D view uses all 480 lines of the screen (sharper); 0 = original\n"
-                       ";     (half the lines, each one drawn twice). Only with Hires Dungeon Graphics\n"
-                       ";     on (in the game's options)\nfull_lines_3d = %d\n", cfg.full_3d);
-        if (!seen_ladder)
-            fprintf(f, "; 1 = if you stay hanging at the top edge of a ladder, hop again (up to 3\n"
-                       ";     times); 0 = original\nladder_fix = %d\n", cfg.ladder_fix);
-        if (!seen_floor)
-            fprintf(f, "; 1 = creatures are drawn with their feet on the floor (in the original they\n"
-                       ";     often walk in the air, in DOS as well); 0 = original\ncreature_floor = %d\n", cfg.creature_floor);
-        if (!seen_step)
-            fprintf(f, "; shortest time between two footsteps of one creature, in ms; at 60 fps the\n"
-                       ";     game started each footstep about four times in a row; 0 = original\nfootstep_gap = %d\n", cfg.step_gap);
-        if (!seen_hit)
-            fprintf(f, "; 1 = sounds that follow a creature (the weapon's hit sound, its cry of pain)\n"
-                       ";     are also heard when all 16 sound places are taken by ambient sounds; in\n"
-                       ";     the original they were then left out (so a killing blow was sometimes\n"
-                       ";     heard without its hit sound); 0 = original\nhit_sounds = %d\n", cfg.hit_sounds);
-        if (!seen_music)
-            fprintf(f, "; 1 = while the game loads (a level, a saved game, the menu after dying) the\n"
-                       ";     music fades out and waits, and fades back in when loading is done,\n"
-                       ";     instead of stuttering; 0 = original\nmusic_hold = %d\n", cfg.music_hold);
-        if (!seen_walk)
-            fprintf(f, "; walking and strafing speed of the player in percent (100 = original)\nwalk_speed = %d\n", cfg.walk_speed);
-        if (!seen_pad) pad_write_config(f);
-        fclose(f);
-        dtu_log("[sdl] new settings added to %s", path);
+    /* a setting missing (added by a newer version), or the layout of older versions
+       (new settings appended in blocks, sections more than once): the file is
+       written anew in the order of INI_TEXT, with the values read; the old file
+       is kept as dtu-enhanced.ini.bak */
+    int missing = 0;
+    for (int i = 0; i < N_INI_KEYS; i++) if (!seen[i]) missing++;
+    if (missing || old_layout || sections > 5) {
+        char bak[1300];
+        snprintf(bak, sizeof bak, "%s.bak", path);
+        remove(bak);
+        if (rename(path, bak) != 0) { dtu_log("[sdl] cannot rename %s to %s; settings file not updated", path, bak); return; }
+        if (write_config(path)) dtu_log("[sdl] %s written anew with all settings (%d were missing); the old file is %s", path, missing, bak);
+        else { dtu_log("[sdl] cannot write %s", path); rename(bak, path); }
     }
 }
 
@@ -755,7 +727,7 @@ int main(int argc, char **argv)
     { extern int sos_music_hold; sos_music_hold = cfg.music_hold; }
     { extern int32_t dtu_walk_speed; dtu_walk_speed = 0x10000 * cfg.walk_speed / 100; }
     if (getenv("DTU_VERBOSE")) dtu_verbose = atoi(getenv("DTU_VERBOSE"));
-    dtu_log("[sdl] fps limit %d (0 = none), physics as at %d fps (0 = original), mouse speed %.2f (vertical x%.2f), menu key delay %d ms", cfg.fps_limit, cfg.physics_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_key_delay);
+    dtu_log("[sdl] fps limit %d (0 = none), physics as at %d fps (0 = original), mouse speed %.2f (vertical x%.2f), menu key delay %d ms, walk speed %d%%", cfg.fps_limit, cfg.physics_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_key_delay, cfg.walk_speed);
     dtu_core_init(gargc, gargv);
     pad_init(pad_key, pad_mouse);
     if (plat_thread(game_thread, NULL, 8u << 20)) dtu_fatal("cannot start the game thread");

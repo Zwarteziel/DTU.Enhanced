@@ -502,6 +502,24 @@ int selfbuild_prepare(void)
             SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Undermountain Enhanced", msg, NULL);
             return 0;
         }
+        /* the folder "enhanced" must come from the same zip as this program: its
+           instruction replacements are part of the program's fixes (copying
+           only a new DTU-Enhanced.exe would prepare the game with old ones) */
+        {
+            char p[1300], ver[64] = "";
+            snprintf(p, sizeof p, "%s" SEP "recomp" SEP "version.txt", e_dir);
+            FILE *f = fopen(p, "rb");
+            if (f) { if (!fgets(ver, sizeof ver, f)) ver[0] = 0; fclose(f); }
+            ver[strcspn(ver, "\r\n")] = 0;
+            if (strcmp(ver, DTU_VERSION)) {
+                snprintf(msg, sizeof msg, "The folder \"enhanced\" is from %s%s of Undermountain Enhanced, this program is version %s.\n\n"
+                         "Unpack the whole zip file of version %s, with the folder \"enhanced\", into the folder of the game.",
+                         ver[0] ? "version " : "an older version", ver, DTU_VERSION, DTU_VERSION);
+                dtu_log("[build] enhanced%srecomp is from %s, the program is %s", SEP, ver[0] ? ver : "an older version", DTU_VERSION);
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Undermountain Enhanced", msg, NULL);
+                return 0;
+            }
+        }
         blog = fopen(logpath, "w");
         if (blog) fputs(stamp_text, blog);
         dtu_log("[build] the game has to be prepared");

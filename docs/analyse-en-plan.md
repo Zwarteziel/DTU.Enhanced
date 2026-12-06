@@ -1011,6 +1011,21 @@ Een speler op reddit: je blijft hangen achter stoelen, en vijanden blijven in de
 
 **Getest.** Headless als boven; de Windows-versie uit de zip onder Wine: voorbereiden, laden met `walk_speed` 100 en 150, de instellingen worden aan een bestaand ini-bestand toegevoegd.
 
+### 6 december 2026: versie 1.1.4 – de map "enhanced" hoort bij de exe, opgeruimd ini-bestand
+
+**walk_speed deed niets bij Vincent.** Zijn log liet een geladen object met 81.222 relocaties zien, het aantal van 1.1.2; met 1.1.3 zijn het er 81.228. Hij had alleen de nieuwe `DTU-Enhanced.exe` gekopieerd. Zijn map `enhanced\recomp` was nog van 1.1.0. Het programma zag dat het veranderd was en bereidde het spel opnieuw voor, maar met de oude vervangingen: zonder de haken voor `walk_speed`, en ook zonder de oplossing van 1.1.1 voor de crash bij het sterven.
+- Nieuw: `build-release.sh` zet `enhanced\recomp\version.txt` met de versie in de zip. `selfbuild.c` controleert die vóór het voorbereiden. Wijkt hij af of ontbreekt hij, dan komt er een melding: pak de hele zip van deze versie uit, met de map "enhanced".
+- In de log staat nu ook `walk speed N%`. `walk_speed` gaat van 50 tot 200; een lagere waarde (Vincent probeerde 10) wordt 50.
+
+**Het ini-bestand.** Sinds 0.2.23 werden nieuwe instellingen onderaan toegevoegd, in blokken "; added by version ...", met `[game]` steeds opnieuw. Instellingen van vóór 0.2.23 die in een oud bestand ontbraken (`physics_fps`, `volume`, `speed` enzovoort) kwamen er zo nooit in.
+- Nieuw: `load_config` leest alle waarden en controleert of elke instelling (`ini_keys`) erin staat. Ontbreekt er een, staat er "; added by version" in of komen secties meer dan eens voor, dan wordt het bestand opnieuw geschreven in de vaste volgorde (`[video]`, `[mouse]`, `[sound]`, `[game]`, `[controller]`) met de gelezen waarden. Het oude bestand blijft bewaard als `dtu-enhanced.ini.bak`.
+- Een bestand dat compleet en netjes is, blijft onaangeroerd; eigen commentaar gaat bij het herschrijven wel verloren.
+
+**Getest** (Windows-versie onder Wine):
+- Nieuwe exe met de oude map "enhanced": de melding.
+- Vincents ini (van 0.2.23 tot 1.1.3, 8 instellingen ontbraken): opnieuw geschreven in één geheel, met zijn waarden (de oude stickwaarden worden `game:forward` enz.), en de .bak ernaast. Een tweede start laat het bestand ongemoeid.
+- De hele zip: opnieuw voorbereid (81.228 relocaties), een save geladen met `walk_speed` 150.
+
 ### Volgende stap
 
 1. **Geluid beluisteren op echt Windows**: volume, links/rechts, muziek bij triggers, laden van levels. Zie in de log of er `[dos] ... took` of `[irq] no timer check` staat.

@@ -63,6 +63,7 @@ cp "$HERE/LICENSE" "$R/LICENSE.txt"
 cp sr-win/SR/SR.exe nasm-win/nasm.exe "$R/enhanced/"
 cp "$HERE"/recomp/SR.cfg "$HERE"/recomp/*.sci "$HERE"/recomp/data_in_code.txt "$R/enhanced/recomp/"
 cp "$HERE"/recomp/x64/*.inc "$R/enhanced/recomp/x64/"
+printf '%s\n' "$VERSION" > "$R/enhanced/recomp/version.txt"   # checked by runtime/selfbuild.c
 L="$R/enhanced/licenses"
 cp "$HERE/release/SR-LICENSE.txt" "$L/SR.txt"
 cp sr-win/SR/udis86-1.6/LICENSE "$L/udis86.txt"

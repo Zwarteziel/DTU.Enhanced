@@ -27,6 +27,9 @@ Installation
 
 4. Start DTU-Enhanced.exe.
 
+To update to a newer version, unpack its whole zip file over the old one,
+including the folder "enhanced". Your settings are kept.
+
 
 The first start
 ---------------
