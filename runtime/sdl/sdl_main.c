@@ -31,10 +31,19 @@ typedef struct {
     int menu_pointer;
     int volume;
     int fps_limit, show_fps, physics_fps, menu_key_delay, ladder_fix, sprite_fix, persp_objects, far_detail, weapon_light, smooth_anim, dialog_keys, full_3d, creature_floor, step_gap, hit_sounds, music_hold, walk_speed;
+    int one_hit, creature_shots, frame_rules, creature_stuck;
     char args[256], cd_path[1024];
 } Config;
 
-static Config cfg = { 0, 1280, 960, SHADER_CRT_AUTO, 2, 1, 1, 1.0f, 1.25f, 1, 100, 60, 1, 20, 300, 1, 1, 1, 1, 1, 1, 1, 1, 1, 200, 1, 1, 100, "-nosound", "" };
+static Config cfg = {
+    .fullscreen = 0, .width = 1280, .height = 960, .shader = SHADER_CRT_AUTO, .scale = 2, .aspect = 1, .vsync = 1,
+    .mouse_speed = 1.0f, .mouse_vertical = 1.25f, .menu_pointer = 1, .volume = 100,
+    .fps_limit = 60, .show_fps = 1, .physics_fps = 20, .menu_key_delay = 300, .ladder_fix = 1, .sprite_fix = 1,
+    .persp_objects = 1, .far_detail = 1, .weapon_light = 1, .smooth_anim = 1, .dialog_keys = 1, .full_3d = 1,
+    .creature_floor = 1, .step_gap = 200, .hit_sounds = 1, .music_hold = 1, .walk_speed = 100,
+    .one_hit = 1, .creature_shots = 1, .frame_rules = 1, .creature_stuck = 0,
+    .args = "-nosound", .cd_path = "",
+};
 static SDL_Window *win;
 static CrtGL *gl;
 static SDL_Renderer *ren;          /* fallback without OpenGL 3.3 */
@@ -46,6 +55,7 @@ static int game_code;
 
 static const char *INI_TEXT =
     "; Undermountain Enhanced settings\n"
+    "; For each improvement, 0 gives the behaviour of the original game.\n"
     "[video]\n"
     "; 1 = start in full screen (Alt+Enter or F11 switches while playing)\n"
     "fullscreen = %d\n"
@@ -64,6 +74,32 @@ static const char *INI_TEXT =
     "fps_limit = %d\n"
     "; 1 = show the frame rate in the window title\n"
     "show_fps = %d\n"
+    "[graphics]\n"
+    "; 1 = a sprite right at the camera (water splashes at your feet) is drawn a\n"
+    ";     little further away, in front of you; in the original it filled the whole\n"
+    ";     view for a moment, in DOS as well\n"
+    "sprite_fix = %d\n"
+    "; 1 = textures on objects (tables, beds, creatures) with perspective correction\n"
+    ";     and per-vertex lighting, as on walls; in the original they shift with the\n"
+    ";     viewing angle\n"
+    "perspective_objects = %d\n"
+    "; 1 = full drawing quality up to the view distance; in the original walls a few\n"
+    ";     rooms away use a simpler, darker drawing method, so their lighting jumps\n"
+    ";     when you walk towards them\n"
+    "far_detail = %d\n"
+    "; 1 = your weapon no longer turns black for a moment while you attack (its\n"
+    ";     light overflowed, in DOS as well)\n"
+    "weapon_light = %d\n"
+    "; 1 = creatures and your weapon move smoothly between the key frames of\n"
+    ";     their animations (15 per second); the original moves in steps\n"
+    "smooth_animation = %d\n"
+    "; 1 = the 3D view uses all 480 lines of the screen (sharper); the original uses\n"
+    ";     half the lines, each one drawn twice. Only with Hires Dungeon Graphics\n"
+    ";     on (in the game's options)\n"
+    "full_lines_3d = %d\n"
+    "; 1 = creatures are drawn with their feet on the floor (in the original they\n"
+    ";     often walk in the air, in DOS as well)\n"
+    "creature_floor = %d\n"
     "[mouse]\n"
     "; the window captures the mouse (click in it); Ctrl+F10 releases it\n"
     "; speed: 1.0 = one game pixel per window pixel\n"
@@ -73,62 +109,55 @@ static const char *INI_TEXT =
     "; 1 = a pointer in the text menus (main menu, Load Game, Options): point and\n"
     ";     click, right button = back; 0 = original (mouse motion moves the selection)\n"
     "menu_pointer = %d\n"
-    "[sound]\n"
-    "; volume 0-100 (game sound and movies)\n"
-    "volume = %d\n"
-    "[game]\n"
-    "; DTU slows the player down per frame when not walking forward (strafing),\n"
-    "; and falling and the hop at the top of a ladder depend on the frame rate.\n"
-    "; Movement as at this frame rate, at any frame rate: 20 = as in DOSBox on a\n"
-    "; fast PC, 0 = original\n"
-    "physics_fps = %d\n"
-    "; 1 = if you stay hanging at the top edge of a ladder, hop again (up to 3\n"
-    ";     times); 0 = original\n"
-    "ladder_fix = %d\n"
+    "[controls]\n"
     "; game functions that open a screen or toggle something (automap, inventory,\n"
     "; statistics, rest, ...; also after changing keys with F2): a held key does not\n"
     "; repeat, and a second press within this many milliseconds is ignored, so a\n"
     "; screen does not flash open and closed. Movement keeps repeating. 0 = as in DOS\n"
     "menu_key_delay = %d\n"
-    "; 1 = a sprite right at the camera (water splashes at your feet) is drawn a\n"
-    ";     little further away, in front of you; in the original it filled the whole\n"
-    ";     view for a moment, in DOS as well; 0 = original\n"
-    "sprite_fix = %d\n"
-    "; 1 = textures on objects (tables, beds, creatures) with perspective correction\n"
-    ";     and per-vertex lighting, as on walls; 0 = original (they shift with the\n"
-    ";     viewing angle)\n"
-    "perspective_objects = %d\n"
-    "; 1 = full drawing quality up to the view distance; 0 = original (walls a few\n"
-    ";     rooms away use a simpler, darker drawing method, so their lighting jumps\n"
-    ";     when you walk towards them)\n"
-    "far_detail = %d\n"
-    "; 1 = your weapon no longer turns black for a moment while you attack (its\n"
-    ";     light overflowed, in DOS as well); 0 = original\n"
-    "weapon_light = %d\n"
-    "; 1 = creatures and your weapon move smoothly between the key frames of\n"
-    ";     their animations (15 per second); 0 = original (in steps)\n"
-    "smooth_animation = %d\n"
-    "; 1 = choose answers in conversations with the keys 1..9 and 0; 0 = original\n"
+    "; 1 = choose answers in conversations with the keys 1..9 and 0\n"
     "dialog_keys = %d\n"
-    "; 1 = the 3D view uses all 480 lines of the screen (sharper); 0 = original\n"
-    ";     (half the lines, each one drawn twice). Only with Hires Dungeon Graphics\n"
-    ";     on (in the game's options)\n"
-    "full_lines_3d = %d\n"
-    "; 1 = creatures are drawn with their feet on the floor (in the original they\n"
-    ";     often walk in the air, in DOS as well); 0 = original\n"
-    "creature_floor = %d\n"
-    "; shortest time between two footsteps of one creature, in ms; at 60 fps the\n"
-    ";     game started each footstep about four times in a row; 0 = original\n"
-    "footstep_gap = %d\n"
+    "[sound]\n"
+    "; volume 0-100 (game sound and movies)\n"
+    "volume = %d\n"
     "; 1 = sounds that follow a creature (the weapon's hit sound, its cry of pain)\n"
     ";     are also heard when all 16 sound places are taken by ambient sounds; in\n"
     ";     the original they were then left out (so a killing blow was sometimes\n"
-    ";     heard without its hit sound); 0 = original\n"
+    ";     heard without its hit sound)\n"
     "hit_sounds = %d\n"
     "; 1 = while the game loads (a level, a saved game, the menu after dying) the\n"
     ";     music fades out and waits, and fades back in when loading is done,\n"
-    ";     instead of stuttering; 0 = original\n"
+    ";     instead of stuttering\n"
     "music_hold = %d\n"
+    "[frame]\n"
+    "; DOS ran DTU at about 20 frames per second, and some of its rules count\n"
+    "; frames instead of time: at 60 fps they happen three times as often. These\n"
+    "; settings make them behave as at reference_fps, at any frame rate.\n"
+    "; Frame rate the rules are measured against: 20 = as in DOSBox on a fast PC,\n"
+    "; 0 = original (rules per frame). Also used for the player's movement: the\n"
+    "; slow-down when strafing, falling, and the hop at the top of a ladder\n"
+    "reference_fps = %d\n"
+    "; 1 = one hit roll per swing of your weapon; in the original a swing could\n"
+    ";     roll (and hit) again in each frame that it touched a creature\n"
+    "one_hit = %d\n"
+    "; 1 = one arrow, spell or touch attack per attack of a creature; in the\n"
+    ";     original one in each frame of the attack's fire frame (about four at 60 fps)\n"
+    "creature_shots = %d\n"
+    "; 1 = chances and steps that the game takes once per frame, as at\n"
+    ";     reference_fps: a creature noticing you behind it, giving up the chase,\n"
+    ";     idle animations, the Potion of Hill Giant Intelligence making you\n"
+    ";     forget parts of the map\n"
+    "frame_rules = %d\n"
+    "; 1 = a creature blocked by another creature or an object counts the time it\n"
+    ";     is stuck, and picks a way around, as at reference_fps (experimental;\n"
+    ";     no difference measured yet); 0 = once per frame, as in the original\n"
+    "creature_stuck = %d\n"
+    "; 1 = if you stay hanging at the top edge of a ladder, hop again (up to 3 times)\n"
+    "ladder_fix = %d\n"
+    "; shortest time between two footsteps of one creature, in ms; at 60 fps the\n"
+    ";     game started each footstep about four times in a row; 0 = original\n"
+    "footstep_gap = %d\n"
+    "[game]\n"
     "; walking and strafing speed of the player in percent (100 = original)\n"
     "walk_speed = %d\n"
     "; arguments for the game (DTU -help lists them)\n"
@@ -212,7 +241,13 @@ static int write_config(const char *path)
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     fprintf(f, INI_TEXT, cfg.fullscreen, cfg.width, cfg.height, shader_names[cfg.shader],
-            scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer, cfg.volume, cfg.physics_fps, cfg.ladder_fix, cfg.menu_key_delay, cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.dialog_keys, cfg.full_3d, cfg.creature_floor, cfg.step_gap, cfg.hit_sounds, cfg.music_hold, cfg.walk_speed, cfg.args, cfg.cd_path);
+            scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps,
+            cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.full_3d, cfg.creature_floor,
+            cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer,
+            cfg.menu_key_delay, cfg.dialog_keys,
+            cfg.volume, cfg.hit_sounds, cfg.music_hold,
+            cfg.physics_fps, cfg.one_hit, cfg.creature_shots, cfg.frame_rules, cfg.creature_stuck, cfg.ladder_fix, cfg.step_gap,
+            cfg.walk_speed, cfg.args, cfg.cd_path);
     pad_write_config(f);
     return fclose(f) == 0;
 }
@@ -220,11 +255,14 @@ static int write_config(const char *path)
 /* every setting of INI_TEXT; a file without one of them is written anew */
 static const char *const ini_keys[] = {
     "fullscreen", "width", "height", "shader", "scale", "aspect", "vsync", "fps_limit", "show_fps",
-    "speed", "vertical", "menu_pointer", "volume", "physics_fps", "ladder_fix", "menu_key_delay",
-    "sprite_fix", "perspective_objects", "far_detail", "weapon_light", "smooth_animation", "dialog_keys",
-    "full_lines_3d", "creature_floor", "footstep_gap", "hit_sounds", "music_hold", "walk_speed",
-    "args", "cd_path", "controller",
+    "sprite_fix", "perspective_objects", "far_detail", "weapon_light", "smooth_animation", "full_lines_3d", "creature_floor",
+    "speed", "vertical", "menu_pointer", "menu_key_delay", "dialog_keys", "volume", "hit_sounds", "music_hold",
+    "reference_fps", "one_hit", "creature_shots", "frame_rules", "creature_stuck", "ladder_fix", "footstep_gap",
+    "walk_speed", "args", "cd_path", "controller",
 };
+/* the sections of INI_TEXT and the controller section, in this order; a file
+   with another layout (that of an older version) is written anew */
+static const char *const ini_sections = "video,graphics,mouse,controls,sound,frame,game,controller,";
 #define N_INI_KEYS (int)(sizeof ini_keys / sizeof ini_keys[0])
 
 static void load_config(const char *path)
@@ -232,10 +270,14 @@ static void load_config(const char *path)
     FILE *f = fopen(path, "r");
     char line[1200];
     if (!f) { write_config(path); return; }
-    int seen[N_INI_KEYS] = { 0 }, old_layout = 0, sections = 0;
+    int seen[N_INI_KEYS] = { 0 }, old_layout = 0;
+    char found[256] = "";
     while (fgets(line, sizeof line, f)) {
         if (!strncmp(line, "; added by version", 18)) old_layout = 1;      /* settings appended by 0.2.23 .. 1.1.3 */
-        if (line[0] == '[') sections++;
+        if (line[0] == '[') {
+            char *e = strchr(line, ']');
+            if (e && strlen(found) + (size_t)(e - line) + 2 < sizeof found) { strncat(found, line + 1, (size_t)(e - line - 1)); strcat(found, ","); }
+        }
         char *eq = strchr(line, '=');
         if (line[0] == ';' || line[0] == '[' || !eq) continue;
         *eq = 0;
@@ -250,7 +292,14 @@ static void load_config(const char *path)
         else if (!strcmp(k, "vsync")) cfg.vsync = atoi(v);
         else if (!strcmp(k, "fps_limit")) cfg.fps_limit = atoi(v) > 0 ? atoi(v) : 0;
         else if (!strcmp(k, "show_fps")) cfg.show_fps = atoi(v);
-        else if (!strcmp(k, "physics_fps")) cfg.physics_fps = atoi(v) > 0 ? atoi(v) : 0;
+        else if (!strcmp(k, "physics_fps") || !strcmp(k, "reference_fps")) {    /* physics_fps: the name until 1.1.3 */
+            cfg.physics_fps = atoi(v) > 0 ? atoi(v) : 0;
+            if (!strcmp(k, "physics_fps")) for (int i = 0; i < N_INI_KEYS; i++) if (!strcmp(ini_keys[i], "reference_fps")) seen[i] = 1;
+        }
+        else if (!strcmp(k, "one_hit")) cfg.one_hit = atoi(v) != 0;
+        else if (!strcmp(k, "creature_shots")) cfg.creature_shots = atoi(v) != 0;
+        else if (!strcmp(k, "frame_rules")) cfg.frame_rules = atoi(v) != 0;
+        else if (!strcmp(k, "creature_stuck")) cfg.creature_stuck = atoi(v) != 0;
         else if (!strcmp(k, "far_detail")) cfg.far_detail = atoi(v) != 0;
         else if (!strcmp(k, "weapon_light")) cfg.weapon_light = atoi(v) != 0;
         else if (!strcmp(k, "smooth_animation")) cfg.smooth_anim = atoi(v) != 0;
@@ -281,7 +330,7 @@ static void load_config(const char *path)
        is kept as dtu-enhanced.ini.bak */
     int missing = 0;
     for (int i = 0; i < N_INI_KEYS; i++) if (!seen[i]) missing++;
-    if (missing || old_layout || sections > 5) {
+    if (missing || old_layout || strcmp(found, ini_sections)) {
         char bak[1300];
         snprintf(bak, sizeof bak, "%s.bak", path);
         remove(bak);
@@ -712,6 +761,10 @@ int main(int argc, char **argv)
     io_fps_limit = cfg.fps_limit;
     io_physics_fps = cfg.physics_fps;
     io_ladder_fix = cfg.ladder_fix;
+    dtu_fix_one_hit = cfg.one_hit;
+    dtu_fix_shots = cfg.creature_shots;
+    io_frame_rules = cfg.frame_rules;
+    io_creature_stuck = cfg.creature_stuck;
     io_menu_key_delay = cfg.menu_key_delay;
     io_mouse_vertical = cfg.mouse_vertical;
     { extern uint32_t dtu_sprite_cull_on, dtu_obj_affine; dtu_sprite_cull_on = (uint32_t)cfg.sprite_fix; dtu_obj_affine = !cfg.persp_objects; }
@@ -727,7 +780,8 @@ int main(int argc, char **argv)
     { extern int sos_music_hold; sos_music_hold = cfg.music_hold; }
     { extern int32_t dtu_walk_speed; dtu_walk_speed = 0x10000 * cfg.walk_speed / 100; }
     if (getenv("DTU_VERBOSE")) dtu_verbose = atoi(getenv("DTU_VERBOSE"));
-    dtu_log("[sdl] fps limit %d (0 = none), physics as at %d fps (0 = original), mouse speed %.2f (vertical x%.2f), menu key delay %d ms, walk speed %d%%", cfg.fps_limit, cfg.physics_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_key_delay, cfg.walk_speed);
+    dtu_log("[sdl] fps limit %d (0 = none), reference %d fps (0 = original), mouse speed %.2f (vertical x%.2f), menu key delay %d ms, walk speed %d%%", cfg.fps_limit, cfg.physics_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_key_delay, cfg.walk_speed);
+    dtu_log("[sdl] frame rules: one hit %d, creature shots %d, frame rules %d, creature stuck %d, ladder fix %d, footstep gap %d ms", cfg.one_hit, cfg.creature_shots, cfg.frame_rules, cfg.creature_stuck, cfg.ladder_fix, cfg.step_gap);
     dtu_core_init(gargc, gargv);
     pad_init(pad_key, pad_mouse);
     if (plat_thread(game_thread, NULL, 8u << 20)) dtu_fatal("cannot start the game thread");

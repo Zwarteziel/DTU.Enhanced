@@ -157,6 +157,9 @@ void render_floor_note(dtu_regs *r);
 void render_floor_draw(dtu_regs *r);
 void render_sprite_check(dtu_regs *r);
 void render_step_sound(dtu_regs *r);
+void frame_hit_check(dtu_regs *r);
+void frame_shot_check(dtu_regs *r);
+void frame_bad_pointer(dtu_regs *r);
 void render_sound_fallback(dtu_regs *r);
 void render_sound_at_pos(dtu_regs *r);
 void menu_mouse(dtu_regs *r);
@@ -181,7 +184,8 @@ void io_key_byte(uint8_t b);
 void io_mouse(int dx, int dy, int buttons);
 void io_add_mouse(double t, int x, int y, int b);
 extern volatile int io_fps_limit;        /* frames per second, 0 = no limit */
-extern volatile int io_physics_fps, io_ladder_fix;
+extern volatile int io_physics_fps, io_ladder_fix, io_frame_rules, io_creature_stuck;
+extern int32_t dtu_fix_one_hit, dtu_fix_shots;
 extern volatile float io_mouse_vertical;  /* vertical mouse motion in the game x this */
 extern volatile int io_menu_key_delay;   /* ms between presses of a menu function, 0 = off */      /* movement damping as at this frame rate, 0 = original */
 extern volatile float io_fps;            /* measured game frames per second */

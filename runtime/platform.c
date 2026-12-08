@@ -58,6 +58,18 @@ void *plat_alloc32(uint32_t size)
     return NULL;
 }
 void plat_free32(void *p, uint32_t size) { (void)size; VirtualFree(p, 0, MEM_RELEASE); }
+/* is [addr, addr+len) committed, readable memory? */
+int plat_readable(uint32_t addr, uint32_t len)
+{
+    uintptr_t a = addr, end = (uintptr_t)addr + len;
+    while (a < end) {
+        MEMORY_BASIC_INFORMATION mi;
+        if (!VirtualQuery((void *)a, &mi, sizeof mi) || mi.State != MEM_COMMIT ||
+            (mi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) || !mi.Protect) return 0;
+        a = (uintptr_t)mi.BaseAddress + mi.RegionSize;
+    }
+    return 1;
+}
 
 int plat_mkdir(const char *path) { return _mkdir(path); }
 
@@ -121,6 +133,13 @@ void *plat_alloc32(uint32_t size)
     return p == MAP_FAILED ? NULL : p;
 }
 void plat_free32(void *p, uint32_t size) { munmap(p, size); }
+int plat_readable(uint32_t addr, uint32_t len)
+{
+    unsigned char v;
+    uintptr_t a = addr & ~(uintptr_t)4095, end = (uintptr_t)addr + len;
+    for (; a < end; a += 4096) if (mincore((void *)a, 4096, &v) != 0) return 0;
+    return 1;
+}
 
 int plat_mkdir(const char *path) { return mkdir(path, 0755); }
 

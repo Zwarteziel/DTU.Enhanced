@@ -390,6 +390,93 @@ volatile int io_fps_limit = 60;
 volatile int io_physics_fps = 20;
 volatile int io_ladder_fix = 1;     /* see dtu_frame_hook */
 extern int32_t dtu_friction, dtu_phys_scale;
+
+/* ---- rules of the game that count frames ----
+   DOS ran DTU at about 20 frames per second. Some rules of the game run once
+   per game frame, so at 60 fps they happen three times as often per second.
+   io_physics_fps (setting reference_fps) is the frame rate they are measured
+   against: dtu_frame_hook counts its periods ("reference ticks") with the
+   game's own frame time, and on a frame without a reference tick the gated
+   rules below are left out, so they run as often as at that frame rate.
+   The translated code reads the int32_t switches (recomp/x64/extern.inc). */
+volatile int io_frame_rules = 1, io_creature_stuck = 0;
+int32_t dtu_fix_one_hit = 1, dtu_hit_skip;      /* one hit roll per swing of the player (0x6D580) */
+int32_t dtu_fix_shots = 1, dtu_shot_skip;       /* one shot (or touch, spell) per attack of a creature (0x13A60, 0x13B75) */
+int32_t dtu_ai_skip;        /* AI chances per frame: wake-up roll, giving up, idle animation steps */
+int32_t dtu_stuck_skip;     /* "blocked" counter and the choice of a way around */
+static unsigned long ref_ticks, ref_frames;     /* statistics for the log */
+
+static uint32_t player_obj(void) { return *(volatile uint32_t *)DATA(0x30DF14); }
+static int obj_index(uint32_t obj)
+{
+    uint32_t first = (uint32_t)(uintptr_t)DATA(0x2B0614);
+    if (obj < first || (obj - first) % 0x1DF || (obj - first) / 0x1DF >= 1000) return -1;
+    return (int)((obj - first) / 0x1DF);
+}
+
+/* 0x6CFF8 tests the swing of the player in each game frame; while the swing
+   is on its "hit" frame (frame 8 of 16) every frame that touches a creature
+   calls 0x278B5, which rolls to hit. The guard byte +0x1AF that should allow
+   one hit per swing is cleared just before each call (0x6D3FF), so at 60 fps
+   a swing rolled up to about four times, in DOS mostly once. Here a swing
+   (the player's animation state and its start time, player record +0x40)
+   gets one call. EBP = the attacker. */
+void frame_hit_check(dtu_regs *r)
+{
+    static int32_t last_start, last_state = -1;
+    static int hit_n;
+    dtu_hit_skip = 0;
+    uint32_t po = player_obj();
+    if (!po || EBP != po) return;
+    int32_t idx = *(volatile int32_t *)DATA(0x13B924);
+    int32_t start = *(volatile int32_t *)DATA(0x1D3373 + idx * 0x1B37);
+    int32_t state = *(int16_t *)((uint8_t *)PTR(po) + 0x170);
+    if (start == last_start && state == last_state) {
+        dtu_hit_skip = dtu_fix_one_hit == 1;    /* 2: count only (tests) */
+        if (dtu_verbose >= 2) dtu_log("[frame] hit roll %d of one swing %s", ++hit_n, dtu_hit_skip ? "left out" : "(original)");
+        return;
+    }
+    last_start = start; last_state = state; hit_n = 1;
+    if (dtu_verbose >= 2) dtu_log("[frame] swing hits (state %d)", state);
+}
+
+/* 0x9F17E reads a word through a local variable that is never set on that
+   path ([esp+4] of 0x9F153, for an object with flag 0x40 in +0xD, such as the
+   player who is dying). Usually it is 0 or a small number (the zero page,
+   since 0.2.11) or a leftover negative number (since 1.1.1); a leftover heap
+   address that is no longer mapped crashed as well. An address that cannot be
+   read becomes the zero page here. EAX = the pointer. */
+extern uint8_t dtu_zero_page[];
+void frame_bad_pointer(dtu_regs *r)
+{
+    if (!plat_readable(EAX + 0x7E, 2)) {
+        if (dtu_verbose >= 1) dtu_log("[lowmem] 0x9F17E: unreadable pointer %08X replaced", EAX);
+        EAX = (uint32_t)(uintptr_t)dtu_zero_page - 0x7E;
+    }
+}
+
+/* 0x1396E (ai_do_actual_firing_stuff) calls ai_fire (0x11B06: a missile, a
+   touch attack or a spell) in each game frame while the animation of a
+   creature is on its fire frame, about four frames at 60 fps. Here one
+   attack (the state and its start time, ai_local +0x24) fires once.
+   EBP = the creature. */
+void frame_shot_check(dtu_regs *r)
+{
+    static int32_t last_start[1000], last_state[1000];
+    static uint8_t fired[1000];
+    dtu_shot_skip = 0;
+    int i = obj_index(EBP);
+    if (i < 0) return;
+    int32_t start = *(volatile int32_t *)DATA(0x153EB0 + i * 47 + 0x24);
+    int32_t state = *(int16_t *)((uint8_t *)PTR(EBP) + 0x170);
+    if (fired[i] && start == last_start[i] && state == last_state[i]) {
+        dtu_shot_skip = dtu_fix_shots == 1;     /* 2: count only (tests) */
+        if (dtu_verbose >= 2) dtu_log("[frame] creature %d: another shot of one attack %s", i, dtu_shot_skip ? "left out" : "(original)");
+        return;
+    }
+    fired[i] = 1; last_start[i] = start; last_state[i] = state;
+    if (dtu_verbose >= 2) dtu_log("[frame] creature %d fires (state %d)", i, state);
+}
 volatile float io_fps;
 
 static double work_sum, work_max, hook_exit;   /* game work per frame (excluding the limiter wait) */
@@ -430,6 +517,20 @@ void dtu_frame_hook(dtu_stack *s)
 
             uint32_t po = *(volatile uint32_t *)DATA(0x30DF14);
             if (po) { const int32_t *p = (const int32_t *)((uint8_t *)PTR(po) + 0x14); const int32_t *fv = (const int32_t *)((uint8_t *)PTR(po) + 0x38); dtu_log("[ptrace] %lu %.2f %.2f %.2f seg %d fv %.3f %.3f", frame_count, p[0] / 65536.0, p[1] / 65536.0, p[2] / 65536.0, *(int16_t *)((uint8_t *)PTR(po) + 0xE), fv[0] / 65536.0, fv[2] / 65536.0); }
+        }
+    }
+    {   /* test: DTU_GODMODE=1 keeps the player's hit points up (fights in headless tests) */
+        static int g = -1;
+        if (g < 0) g = getenv("DTU_GODMODE") != NULL;
+        uint32_t po = *(volatile uint32_t *)DATA(0x30DF14);
+        if (g && po) {
+            int32_t idx = *(volatile int32_t *)DATA(0x13B924);
+            uint8_t *P = (uint8_t *)DATA(0x1D3333 + idx * 0x1B37);
+            int32_t *hp = (int32_t *)((uint8_t *)PTR(po) + 0x6C), *php; int16_t *ihp = (int16_t *)(P + 0xA3);
+            php = (int32_t *)(P + 0x53);
+            if (*hp < 0x80000) *hp = 0x80000;
+            if (*php < 0x80000) *php = 0x80000;
+            if (*ihp < 8) *ihp = 8;
         }
     }
     {   /* a model nested deeper than the game can draw (see loc_6702A): say so once per minute */
@@ -485,6 +586,18 @@ void dtu_frame_hook(dtu_stack *s)
            is often too low to get over the edge. With io_physics_fps > 0 the
            integration time is scaled so that it behaves as at that frame rate. */
         dtu_phys_scale = io_physics_fps > 0 && io_physics_fps < 32 ? io_physics_fps * 2048 : 65536;
+        /* reference ticks: does a period of 1/io_physics_fps s end in this frame? */
+        static int32_t ref_acc;
+        int tick = 1;
+        if (io_physics_fps > 0 && gdt > 0 && gdt <= 0x10000) {
+            int32_t ref = 65536 / io_physics_fps;
+            ref_acc += gdt;
+            if (ref_acc >= ref) { ref_acc -= ref; if (ref_acc >= ref) ref_acc %= ref; }
+            else tick = 0;
+        }
+        ref_frames++; ref_ticks += tick;
+        dtu_ai_skip = io_frame_rules && !tick;
+        dtu_stuck_skip = io_creature_stuck && !tick;
     }
     if (io_ladder_fix) {
         /* At the top of a ladder the game ends the climb with a small hop over
@@ -508,14 +621,15 @@ void dtu_frame_hook(dtu_stack *s)
         }
     }
     {   /* frame time statistics: the game's frame time (1/65536 s) of the last frame */
-        static double stat_t; static unsigned long n; static double sum; static int32_t mx, mn = 0x7fffffff; static unsigned long bad;
+        static double stat_t; static unsigned long n; static double sum; static int32_t mx, mn = 0x7fffffff; static unsigned long bad, odd, rt0;
         int32_t raw = *(volatile int32_t *)DATA(0x13CD2C), used = *(volatile int32_t *)DATA(0x1C7FD0);
         (void)used;
         n++; sum += raw; if (raw > mx) mx = raw; if (raw < mn) mn = raw;
         if (raw <= 0 || raw > 0x10000) bad++;
+        odd += raw & 1;
         if (t >= stat_t) {
-            if (stat_t > 0 && n) dtu_log("[frame] %lu frames, frame time min %.1f avg %.1f max %.1f ms, %lu out of range; game work avg %.2f max %.1f ms", n, mn * 1000.0 / 65536, sum / n * 1000.0 / 65536, mx * 1000.0 / 65536, bad, work_sum / n * 1000, work_max * 1000);
-            stat_t = t + 5; n = 0; sum = 0; mx = -0x7fffffff; mn = 0x7fffffff; bad = 0; work_sum = 0; work_max = 0;
+            if (stat_t > 0 && n) dtu_log("[frame] %lu frames, frame time min %.1f avg %.1f max %.1f ms (%lu odd), %lu out of range, %lu reference ticks; game work avg %.2f max %.1f ms", n, mn * 1000.0 / 65536, sum / n * 1000.0 / 65536, mx * 1000.0 / 65536, odd, bad, ref_ticks - rt0, work_sum / n * 1000, work_max * 1000);
+            stat_t = t + 5; n = 0; sum = 0; mx = -0x7fffffff; mn = 0x7fffffff; bad = 0; odd = 0; rt0 = ref_ticks; work_sum = 0; work_max = 0;
         }
     }
     if (t - fps_t0 >= 0.5) {

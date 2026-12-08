@@ -45,7 +45,12 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--seconds") && i + 1 < argc) io_run_seconds = atof(argv[++i]);
         else if (!strcmp(argv[i], "--shots") && i + 1 < argc) io_shot_every = atof(argv[++i]);
         else if (!strcmp(argv[i], "--fps") && i + 1 < argc) io_fps_limit = atoi(argv[++i]);
-        else if (!strcmp(argv[i], "--physics-fps") && i + 1 < argc) io_physics_fps = atoi(argv[++i]);
+        else if ((!strcmp(argv[i], "--physics-fps") || !strcmp(argv[i], "--reference-fps")) && i + 1 < argc) io_physics_fps = atoi(argv[++i]);
+        else if (!strcmp(argv[i], "--no-one-hit")) dtu_fix_one_hit = 0;
+        else if (!strcmp(argv[i], "--no-creature-shots")) dtu_fix_shots = 0;
+        else if (!strcmp(argv[i], "--count-hits")) dtu_fix_one_hit = dtu_fix_shots = 2;
+        else if (!strcmp(argv[i], "--no-frame-rules")) io_frame_rules = 0;
+        else if (!strcmp(argv[i], "--creature-stuck")) io_creature_stuck = 1;
         else if (!strcmp(argv[i], "--menu-key-delay") && i + 1 < argc) io_menu_key_delay = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) {
             double t; int x, y, b;

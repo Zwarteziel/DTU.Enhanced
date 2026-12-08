@@ -2,7 +2,7 @@
 
 # Descent to Undermountain Enhanced
 
-Version 1.1.3
+Version 1.1.4
 
 DTU Enhanced is a native Windows version of **Descent to Undermountain** 
 a 1998 MS-DOS game made by Interplay. It fixes a number of long-standing
@@ -27,6 +27,7 @@ minute). You can also build everything yourself (see *Building*).
 
 **Gameplay:**
 - Frame-rate independent movement;
+- Rules of the original that count frames instead of time behave as at the DOS frame rate: one hit roll per swing, one shot per attack of a creature, creatures noticing you, idle animations (`[frame]` in the ini file);
 - Fixed original bug where ground-based creatures float in the air;
 - Fixed original bug where using ladders got you stuck;
 - Dialogs can be selected with number keys;
@@ -73,10 +74,12 @@ To update, unpack the whole zip of the new version over the old one, including
 the folder `enhanced`: the program checks that this folder belongs to it.
 
 On first start the program writes `dtu-enhanced.ini` next to the exe. All
-settings are in that file, each with a short explanation; every improvement can
-be switched back to the original behaviour there. Settings added by a newer
-version are appended to an existing file. A log is written to
-`dtu-enhanced.log`.
+settings are in that file, each with a short explanation, in sections by kind:
+`[video]`, `[graphics]`, `[mouse]`, `[controls]`, `[sound]`, `[frame]` (rules
+of the game that depend on the frame rate), `[game]` and `[controller]`. Every
+improvement can be switched back to the original behaviour there (0). A file
+of an older version is rewritten in this layout with your values; the old file
+is kept as `dtu-enhanced.ini.bak`. A log is written to `dtu-enhanced.log`.
 
 ## Keys added by Undermountain Enhanced
 

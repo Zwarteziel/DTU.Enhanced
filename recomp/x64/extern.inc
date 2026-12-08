@@ -74,3 +74,9 @@ extern dtu_sound_fallback
 extern dtu_sound_fb_now
 extern dtu_menu_ver_str
 extern dtu_menu_ver_y
+extern dtu_fix_one_hit
+extern dtu_hit_skip
+extern dtu_fix_shots
+extern dtu_shot_skip
+extern dtu_ai_skip
+extern dtu_stuck_skip

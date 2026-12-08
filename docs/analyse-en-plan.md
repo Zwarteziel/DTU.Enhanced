@@ -1028,6 +1028,34 @@ Op verzoek van Vincent blijft dit versie 1.1.3: die was nog niet uitgebracht, du
 - Vincents ini (van 0.2.23 tot 1.1.3, 8 instellingen ontbraken): opnieuw geschreven in één geheel, met zijn waarden (de oude stickwaarden worden `game:forward` enz.), en de .bak ernaast. Een tweede start laat het bestand ongemoeid.
 - De hele zip: opnieuw voorbereid (81.228 relocaties), een save geladen met `walk_speed` 150.
 
+### 7–8 december 2026: versie 1.1.4 – regels die beelden tellen, ini-bestand in secties
+
+**Aanleiding.** ASCENT-DTU (github.com/vorvek/ASCENT-DTU, Jon Tamayo) is een source port: de broncode van Descent 1 met de eigen delen van Undermountain opnieuw in C geschreven, op basis van reverse engineering van DTUGAME.EXE 1.3. Hun documentatie (`docs/re`, `docs/audit/defects-1.3.md`) noemt 184 fouten van 1.3 met adressen. Vincent koos eerst groep 1: regels die per beeld draaien in plaats van per tijd. Bij ons draait het spel op 60 fps en in DOS op ongeveer 20, dus zulke regels gebeuren bij ons tot drie keer zo vaak. Alles hieronder is in onze eigen code nagekeken (disassembly van de geladen exe, `tools/le.py` + capstone); van ASCENT komen alleen de aanwijzingen.
+
+**Referentietikken (io.c).** De frame-hook telt met de beeldtijd van het spel perioden van 1/`reference_fps` s (standaard 20, de oude `physics_fps`). Op een beeld zonder zo'n tik worden de regels hieronder overgeslagen (`dtu_ai_skip`, `dtu_stuck_skip`), zodat ze even vaak lopen als op 20 fps. De log meldt per 5 s het aantal tikken.
+
+**Gevonden en aangepast:**
+- **Een raakworp per zwaai van de speler** (`one_hit`). 0x6CFF8 test de zwaai elk beeld. Raakt de zwaai pas op beeld 8 van de aanval een wezen, dan blijft hij op dat beeld staan, en elk beeld roept 0x278B5 aan (worp, en bij raak schade). De beveiliging (+0x1AF, "Register only one collision per smack") wordt vlak ervoor gewist (0x6D3FF). Gemeten in Vincents save Test3: één zwaai met 5 worpen op 60 fps. Nu: vóór de aanroep (vervanging op 0x6D577) kijkt io.c naar de zwaai (toestand van de speler en de begintijd, spelersrecord +0x40); per zwaai één aanroep. Wezens hebben deze fout niet: bij hen werkt de beveiliging.
+- **Eén schot per aanval van een wezen** (`creature_shots`). 0x1396E roept ai_fire (0x11B06: pijl, spreuk of aanraking) aan in elk beeld waarin de animatie op het vuurbeeld staat (0x13A60, en 0x13B75 voor een zoekend wapen). Gemeten in level 30 (60 fps, origineel): 13 aanvallen, 53 schoten; op 20 fps 12 aanvallen, 12 schoten. Nu één per aanval (toestand en begintijd uit ai_local +0x24, 0x153EB0 + 47 × object).
+- **Kansen en stappen per beeld** (`frame_rules`), alleen op beelden met een referentietik:
+  - 0x13DC7: de kans dat een wezen dat niet actief is je opmerkt als je achter hem staat (`(klok + objnum + dot) % 255 <= iq`);
+  - 0x1422A: een actief wezen dat je niet ziet geeft het op (elke 20e tik);
+  - 0x14052 en 0x15BAE: rustanimaties (stap per beeld of per 10e tik). Gemeten in de Yawning Portal: origineel 6,9 beeldwissels per seconde per wezen op 60 fps, 2,7 op 20 fps, nu 2,6 op 60 fps;
+  - 0x39730: de Potion of Hill Giant Intelligence laat je elk beeld met kans 1 op 63 een deel van de kaart vergeten.
+- **Vastzitten** (`creature_stuck`, standaard uit). Een wezen dat tegen hetzelfde object loopt telt in +0x13A elk beeld (0x9FA1F, 0x9FBB8; bij 5 valt het een meubel aan, bij 10 slaat het hem kapot, bij 30 ...) en kiest elk beeld een uitweg (0x14BAA). Gemeten met Test4 (skeletten, drie keer per instelling): de wezens staan vooral stil voor een dichte deur (reeks 5), waar deze tellers niet meetellen; geen verschil te zien. Daarom staat het uit.
+
+**Ook gevonden:** het willekeurige getal van de AI is `(klok + objnum) % N`, met een klok die per beeld de beeldtijd optelt. Bij ons is de beeldtijd heel regelmatig (een derde is oneven), dus keuzes met N = 2 (welke aanval, of een wezen "geblokkeerd" telt) zijn minder willekeurig dan in DOS. Niet aangepast.
+
+**Crash bij doodgaan, opnieuw.** Tijdens de tests crashte het spel weer op 0x9F17E (zie 1.1.1), nu met een overgebleven heapadres (0x40AE9FA0) dat niet meer bestond. De vervanging laat zo'n adres nu door de runtime controleren (`plat_readable`: VirtualQuery op Windows, mincore op Linux); onleesbaar wordt de nulpagina.
+
+**Niet gedaan (klein):** de aanloop van draaien met de toetsen (volle snelheid na 8 beelden), het terugdraaien na een blik, extra remming tijdens vallen, het optillen van wezens op een trede (2,0 per beeld).
+
+**Het ini-bestand in secties.** `[video]`, `[graphics]` (sprite_fix, perspective_objects, far_detail, weapon_light, smooth_animation, full_lines_3d, creature_floor), `[mouse]`, `[controls]` (menu_key_delay, dialog_keys), `[sound]` (volume, hit_sounds, music_hold), `[frame]` (reference_fps, one_hit, creature_shots, frame_rules, creature_stuck, ladder_fix, footstep_gap), `[game]` (walk_speed, args, cd_path), `[controller]`. `[rules]` en `[levels]` komen met die fixes. `load_config` schrijft het bestand opnieuw als de secties niet in deze volgorde staan of er een instelling ontbreekt; `physics_fps` wordt gelezen als `reference_fps`.
+
+**Testhulp (headless):** `--count-hits` (alleen tellen), `--no-one-hit`, `--no-creature-shots`, `--no-frame-rules`, `--creature-stuck`, `--reference-fps`; `DTU_GODMODE=1` houdt de hitpoints van de speler op peil (spelersrecord +0x53 en +0xA3, object +0x6C).
+
+**Getest:** headless de metingen hierboven en levels 2, 9, 21 en 30 (geen fouten behalve de bekende delingen door nul). Windows-versie uit de zip onder Wine: Vincents ini omgezet naar de nieuwe secties (.bak ernaast), voorbereid (81.247 relocaties), spel geladen; de log meldt de instellingen.
+
 ### Volgende stap
 
 1. **Geluid beluisteren op echt Windows**: volume, links/rechts, muziek bij triggers, laden van levels. Zie in de log of er `[dos] ... took` of `[irq] no timer check` staat.
