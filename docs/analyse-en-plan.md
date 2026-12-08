@@ -1028,7 +1028,7 @@ Op verzoek van Vincent blijft dit versie 1.1.3: die was nog niet uitgebracht, du
 - Vincents ini (van 0.2.23 tot 1.1.3, 8 instellingen ontbraken): opnieuw geschreven in één geheel, met zijn waarden (de oude stickwaarden worden `game:forward` enz.), en de .bak ernaast. Een tweede start laat het bestand ongemoeid.
 - De hele zip: opnieuw voorbereid (81.228 relocaties), een save geladen met `walk_speed` 150.
 
-### 7–8 december 2026: versie 1.1.4 – regels die beelden tellen, ini-bestand in secties
+### 7–8 december 2026: versie 1.1.4 – regels die beelden tellen, AD&D-regels, levels, ini-bestand in secties
 
 **Aanleiding.** ASCENT-DTU (github.com/vorvek/ASCENT-DTU, Jon Tamayo) is een source port: de broncode van Descent 1 met de eigen delen van Undermountain opnieuw in C geschreven, op basis van reverse engineering van DTUGAME.EXE 1.3. Hun documentatie (`docs/re`, `docs/audit/defects-1.3.md`) noemt 184 fouten van 1.3 met adressen. Vincent koos eerst groep 1: regels die per beeld draaien in plaats van per tijd. Bij ons draait het spel op 60 fps en in DOS op ongeveer 20, dus zulke regels gebeuren bij ons tot drie keer zo vaak. Alles hieronder is in onze eigen code nagekeken (disassembly van de geladen exe, `tools/le.py` + capstone); van ASCENT komen alleen de aanwijzingen.
 
@@ -1052,7 +1052,36 @@ Op verzoek van Vincent blijft dit versie 1.1.3: die was nog niet uitgebracht, du
 
 **Het ini-bestand in secties.** `[video]`, `[graphics]` (sprite_fix, perspective_objects, far_detail, weapon_light, smooth_animation, full_lines_3d, creature_floor), `[mouse]`, `[controls]` (menu_key_delay, dialog_keys), `[sound]` (volume, hit_sounds, music_hold), `[frame]` (reference_fps, one_hit, creature_shots, frame_rules, creature_stuck, ladder_fix, footstep_gap), `[game]` (walk_speed, args, cd_path), `[controller]`. `[rules]` en `[levels]` komen met die fixes. `load_config` schrijft het bestand opnieuw als de secties niet in deze volgorde staan of er een instelling ontbreekt; `physics_fps` wordt gelezen als `reference_fps`.
 
-**Testhulp (headless):** `--count-hits` (alleen tellen), `--no-one-hit`, `--no-creature-shots`, `--no-frame-rules`, `--creature-stuck`, `--reference-fps`; `DTU_GODMODE=1` houdt de hitpoints van de speler op peil (spelersrecord +0x53 en +0xA3, object +0x6C).
+**Daarna, ook in 1.1.4 (8 december): regels, levels, cd-map.** Vincent wil vooral fixes die het originele spel speelbaar maken. Alles in de code van 1.3 nagekeken; de C-delen staan in het nieuwe `runtime/rules.c`. Elke fix heeft een eigen instelling in de nieuwe secties `[rules]` en `[levels]` (standaard 1).
+
+`[rules]`:
+- `thac0_start`: 0x8BFF5 zette de THAC0 van een nieuw personage (P+0x1A45) op 20 nadat 0xAF605 hem al uit de tabel had berekend; hij bleef 20 tot het eerste nieuwe level. Nu wordt 0xAF605 daarna nog eens aangeroepen.
+- `level_hit_points`: de hitpoints van een nieuw level (hele punten, ebp) werden bij de fixed-point hitpoints opgeteld (0xAF8C7, 0xAF8CD), dus 1/65536 per punt. Nu × 65536.
+- `haste`: de aanvalspoort 0x41E36 telde met Haste een halve zwaai op bij de tijd van de laatste aanval (0x41ED7): aanvallen 1,5 keer trager. Nu wordt dat overgeslagen en halveert rules.c de aanvalstijd van het model van de speler (state_times[6], pm+0xFC) zolang Haste loopt. Daarvoor moest ook 0x44589 mee: een toestandstijd onder 1,0 s liet de animatie op het eerste beeld staan (alleen hele seconden getest). Gemeten (Test3, aanvaltoets elke 0,3 s, 10 s): zonder Haste 11 zwaaien, met Haste origineel 8, nu 16.
+- `stoneskin`: 0x8FC87 zette het effectwoord (+0x88) op alleen het Stone Skin-bit; nu `or`.
+- `long_spells`: Strength duurt L uur, Infravision (6L+12) × 10 min, als 16.16-getal: vanaf casterlevel 10 en 8 liep dat over en eindigde de spreuk meteen. Nu hooguit 9 uur (0x8FF72, 0x8EC54). Daarnaast loopt de spelklok (0x13CD30, 16.16 seconden) na 9 uur en 6 minuten speeltijd over; eindtijden daarna waren negatief en effecten eindigden meteen (bij een lange spreuk al veel eerder). De 25 vergelijkingen in 0x9002C en de 5 van de potions (0x396B2) vergelijken nu het verschil; 0x3FFFFFFF (permanent) eindigt nooit.
+- `cure_keeps_aid`: Cure Light/Serious Wounds kapten de hitpoints op het maximum, waardoor de extra hitpoints van Aid verdwenen (0x8DEE5, 0x8DFD4). Nu nooit lager dan vóór de genezing.
+- `creature_strength`: de krachtbonus van een wezen (0x2A789 vanuit 0x2ACA2, percent 100) kreeg het deel voor exceptional strength als de speler een fighter is (0x35A6F). Nu percent 1: de gewone bonus.
+- `backstab`: 0xB337E testte niet of de dief achter het slachtoffer staat, en elk alert wezen in het hele level blokkeerde (0xAC2F5). Nu: achter het slachtoffer (voorwaartse vector +0x38, rules.c) en alleen het slachtoffer zelf mag niet alert zijn (0xAC297).
+- `thief_points`: Mirt verving de resterende diefpunten (0xABBBF) in plaats van ze op te tellen; nu opgeteld en het level geldt meteen als betaald, zodat een tweede gesprek niet nog eens punten geeft.
+
+`[levels]`:
+- `body_width`: de bewegingsstraal van de speler komt uit model 16 van het archief van ras/geslacht/klasse; bij 11 archieven is dat model breder (half-elf female thief 3,97 tegen 3,59 voor een mens), te breed voor de doorgang van YPINN segment 192 naar 191. Nu hooguit 3,59 (0x9DF44).
+- `drow5_hatchling`: de levelfix van DROW5 gaf het jonge draakje (object 83) de hitpoints van Robot_info[83] (objectnummer als type): 0. Nu 100, de waarde die de fix de soort net ervoor geeft (0xAD2A1).
+- `guild_members`: de setup op naam (0xAC7B2) maakt 15 soorten Shadow Thieves vredig voor een lid van de gilde (questvlag 67), maar add_npc (0xAC431) maakte de meeste daarna weer vijandig. rules.c noteert welke objecten (met hun signature) vredig gemaakt zijn; add_npc laat die met rust (0xACC13, 0xAC6CC).
+- `key_doors`: de slotactie van een val (vlag 8) keerde met vlag 0x200 het slot om, zodat een sleuteldeur waarvan de trigger de sleutel laat houden (HUB3 triggers 10-12, DROW1 trigger 15) bij elke tweede keer weer op slot ging. Nu alleen openen (0x94D0E).
+- `prison_items`: de gevangenis van de Shadow Thieves (0xAA448) haalt een voorwerp uit de lijst (de rest schuift op), las daarna het volgende en sloeg dat over: om en om verloren of verdubbeld. Nu een kopie van het verwijderde voorwerp, en dezelfde plek opnieuw als de lijst korter werd (0xAA47B).
+- `scenery_restore`: bij terugkeer in een level zette 0xAE3F2 elk voorwerp op 1,0 hitpoint (objecten die de levelfixes 256 gaven, braken meteen). Nu blijft de opgeslagen waarde (0xBB013, 0xBB01A).
+
+**Niet gedaan:** Stone Skin van de speler dat ook bij een misser een lading kost (volgens AD&D 2e juist zo), het aantal dobbelstenen van Fireball/Lightning Bolt in de gedeelde spreuktabel (alleen als twee casters tegelijk dezelfde spreuk gebruiken), de Short Bow of Speed en Short Sword of Quickness (niet zeker), de mage die een clericspreuk leert, en de keuzes van ASCENT die nieuwe inhoud zijn (eigen sleutel voor Xabash, andere teksten).
+
+**Cd-map.** Bij een lege `cd_path` zoekt het programma nu eerst in `_CD` in de spelmap (de inhoud van de cd of de map DTU ervan); `_CD\DTU\_CDFILES` werkt nog als reserve. In de ini staat `frame_rules` nu bovenaan `[frame]`.
+
+**Getest:** headless de Haste-meting, twaalf levels (0, 2, 5, 6, 7, 9, 15, 20, 21, 25, 27, 30) zonder fouten; de nieuwe secties onder Wine (15 instellingen ontbraken, bestand herschreven), de cd uit `_CD`, voorbereid (81.347 relocaties) en een spel geladen. Het nieuwe personage (THAC0), de gilde, de gevangenis en de sleuteldeuren zijn niet in het spel nagespeeld: daarvoor is een bepaalde situatie nodig (karaktercreatie met de muis, questvlag 67, de gevangenisscène); ze zijn op de code nagekeken.
+
+**Dank.** In de README's staat een woord van dank aan Jon Tamayo voor ASCENT-DTU.
+
+**Testhulp (headless):** `--count-hits` (alleen tellen), `--no-one-hit`, `--no-creature-shots`, `--no-frame-rules`, `--creature-stuck`, `--reference-fps`, `--orig-rules`, `--orig-levels`; `DTU_HASTE=1` geeft de speler Haste; `DTU_GODMODE=1` houdt de hitpoints van de speler op peil (spelersrecord +0x53 en +0xA3, object +0x6C).
 
 **Getest:** headless de metingen hierboven en levels 2, 9, 21 en 30 (geen fouten behalve de bekende delingen door nul). Windows-versie uit de zip onder Wine: Vincents ini omgezet naar de nieuwe secties (.bak ernaast), voorbereid (81.247 relocaties), spel geladen; de log meldt de instellingen.
 

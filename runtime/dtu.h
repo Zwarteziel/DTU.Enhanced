@@ -160,6 +160,13 @@ void render_step_sound(dtu_regs *r);
 void frame_hit_check(dtu_regs *r);
 void frame_shot_check(dtu_regs *r);
 void frame_bad_pointer(dtu_regs *r);
+void rules_backstab(dtu_regs *r);
+void rules_guild_mark(dtu_regs *r);
+void rules_guild_check(dtu_regs *r);
+void rules_frame(void);
+extern int32_t dtu_rule_thac0, dtu_rule_level_hp, dtu_rule_haste, dtu_rule_stoneskin, dtu_rule_timers, dtu_rule_cure,
+               dtu_rule_creature_str, dtu_rule_backstab, dtu_rule_thief_points;
+extern int32_t dtu_lvl_body, dtu_lvl_drow5, dtu_lvl_guild, dtu_lvl_keys, dtu_lvl_prison, dtu_lvl_scenery;
 void render_sound_fallback(dtu_regs *r);
 void render_sound_at_pos(dtu_regs *r);
 void menu_mouse(dtu_regs *r);

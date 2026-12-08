@@ -27,12 +27,12 @@ if [ -n "$SELFBUILD" ]; then
 else
   GAMESRC="link_static"; GAMEOBJ="$OUT/link_static.o $RECOMP/dtu-main.obj"; DEFS=""
 fi
-for c in core fault lowmem platform dos dpmi video io mve sos render menu patch13 sdl/crt_gl sdl/pad sdl/sdl_main $GAMESRC; do
+for c in core fault lowmem platform dos dpmi video io mve sos render menu rules patch13 sdl/crt_gl sdl/pad sdl/sdl_main $GAMESRC; do
   $WCC -O2 -g -Wall -Wno-unused-function $DEFS -I"$SDL3/include" -DDTU_BUILD="\"$BUILD\"" -c "$HERE/$c.c" -o "$OUT/$(basename $c).o"
 done
 $WCC -o "$OUT/DTU-Enhanced.exe" \
   "$OUT"/dosmem.obj "$OUT"/core.o "$OUT"/fault.o "$OUT"/lowmem.o "$OUT"/platform.o "$OUT"/dos.o "$OUT"/dpmi.o \
-  "$OUT"/video.o "$OUT"/io.o "$OUT"/mve.o "$OUT"/sos.o "$OUT"/render.o "$OUT"/menu.o "$OUT"/patch13.o "$OUT"/crt_gl.o "$OUT"/pad.o "$OUT"/sdl_main.o \
+  "$OUT"/video.o "$OUT"/io.o "$OUT"/mve.o "$OUT"/sos.o "$OUT"/render.o "$OUT"/menu.o "$OUT"/rules.o "$OUT"/patch13.o "$OUT"/crt_gl.o "$OUT"/pad.o "$OUT"/sdl_main.o \
   "$OUT"/dtu-asm.obj "$OUT"/asm_int.obj "$OUT"/asm_inout.obj $GAMEOBJ "$OUT/dtu.res" \
   -L"$SDL3/lib" -lSDL3 "$MW/lib/libz.a" -lwinmm -mwindows \
   -Wl,--image-base,0x20000,--disable-dynamicbase,--disable-reloc-section,--disable-high-entropy-va

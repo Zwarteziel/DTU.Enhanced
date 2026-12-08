@@ -599,6 +599,7 @@ void dtu_frame_hook(dtu_stack *s)
         dtu_ai_skip = io_frame_rules && !tick;
         dtu_stuck_skip = io_creature_stuck && !tick;
     }
+    rules_frame();
     if (io_ladder_fix) {
         /* At the top of a ladder the game ends the climb with a small hop over
            the edge. If the hop is too low the player stays hanging in the air

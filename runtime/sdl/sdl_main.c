@@ -133,6 +133,11 @@ static const char *INI_TEXT =
     "; DOS ran DTU at about 20 frames per second, and some of its rules count\n"
     "; frames instead of time: at 60 fps they happen three times as often. These\n"
     "; settings make them behave as at reference_fps, at any frame rate.\n"
+    "; 1 = chances and steps that the game takes once per frame, as at\n"
+    ";     reference_fps: a creature noticing you behind it, giving up the chase,\n"
+    ";     idle animations, the Potion of Hill Giant Intelligence making you\n"
+    ";     forget parts of the map\n"
+    "frame_rules = %d\n"
     "; Frame rate the rules are measured against: 20 = as in DOSBox on a fast PC,\n"
     "; 0 = original (rules per frame). Also used for the player's movement: the\n"
     "; slow-down when strafing, falling, and the hop at the top of a ladder\n"
@@ -143,11 +148,6 @@ static const char *INI_TEXT =
     "; 1 = one arrow, spell or touch attack per attack of a creature; in the\n"
     ";     original one in each frame of the attack's fire frame (about four at 60 fps)\n"
     "creature_shots = %d\n"
-    "; 1 = chances and steps that the game takes once per frame, as at\n"
-    ";     reference_fps: a creature noticing you behind it, giving up the chase,\n"
-    ";     idle animations, the Potion of Hill Giant Intelligence making you\n"
-    ";     forget parts of the map\n"
-    "frame_rules = %d\n"
     "; 1 = a creature blocked by another creature or an object counts the time it\n"
     ";     is stuck, and picks a way around, as at reference_fps (experimental;\n"
     ";     no difference measured yet); 0 = once per frame, as in the original\n"
@@ -157,13 +157,64 @@ static const char *INI_TEXT =
     "; shortest time between two footsteps of one creature, in ms; at 60 fps the\n"
     ";     game started each footstep about four times in a row; 0 = original\n"
     "footstep_gap = %d\n"
+    "[rules]\n"
+    "; corrections of the AD&D rules of the game\n"
+    "; 1 = a new character gets the THAC0 of its class at once; in the original it\n"
+    ";     was 20 until the first new level\n"
+    "thac0_start = %d\n"
+    "; 1 = the hit points of a new level are added to your current hit points;\n"
+    ";     in the original almost nothing was added (a unit error)\n"
+    "level_hit_points = %d\n"
+    "; 1 = Haste (spell, Potion of Speed) makes your melee attacks twice as fast;\n"
+    ";     in the original it made them 1.5 times slower\n"
+    "haste = %d\n"
+    "; 1 = Stone Skin keeps your other spell effects; in the original it\n"
+    ";     ended all of them\n"
+    "stoneskin = %d\n"
+    "; 1 = spells and potions run their full time: Strength from caster level 10\n"
+    ";     and Infravision from level 8 lasted no time at all, and after about\n"
+    ";     9 hours of play (the game clock wraps) effects could end at once\n"
+    "long_spells = %d\n"
+    "; 1 = a Cure spell no longer takes away the extra hit points of Aid\n"
+    "cure_keeps_aid = %d\n"
+    "; 1 = a creature's to-hit bonus for strength no longer depends on whether\n"
+    ";     you are a fighter\n"
+    "creature_strength = %d\n"
+    "; 1 = a backstab needs you behind the victim and the victim unaware; in the\n"
+    ";     original any aware creature anywhere in the level prevented it, and\n"
+    ";     the direction did not matter\n"
+    "backstab = %d\n"
+    "; 1 = the thief skill points Mirt gives are added to the ones you have left;\n"
+    ";     in the original they replaced them\n"
+    "thief_points = %d\n"
+    "[levels]\n"
+    "; corrections in the levels and the scripts of the game\n"
+    "; 1 = the player's body is never wider than a human's: with 11 of the race,\n"
+    ";     sex and class combinations (such as a half-elf female thief) it was too\n"
+    ";     wide for the narrow passage in the Yawning Portal Inn\n"
+    "body_width = %d\n"
+    "; 1 = the dragon hatchling in the drow level gets its hit points (it had 0)\n"
+    "drow5_hatchling = %d\n"
+    "; 1 = the Shadow Thieves leave a member of their guild alone; in the\n"
+    ";     original most of them attacked anyway\n"
+    "guild_members = %d\n"
+    "; 1 = a door opened with a key you keep stays unlocked; in the original some\n"
+    ";     (temple of Clangeddin, the drow city) locked again on every second use\n"
+    "key_doors = %d\n"
+    "; 1 = when the Shadow Thieves imprison you, each of your items is taken once\n"
+    ";     and put somewhere in the level; in the original every second item was\n"
+    ";     lost, and others were doubled\n"
+    "prison_items = %d\n"
+    "; 1 = objects keep their hit points when you come back to a level; in the\n"
+    ";     original they all had 1 hit point then\n"
+    "scenery_restore = %d\n"
     "[game]\n"
     "; walking and strafing speed of the player in percent (100 = original)\n"
     "walk_speed = %d\n"
     "; arguments for the game (DTU -help lists them)\n"
     "args = %s\n"
     "; folder with the contents of the CD-ROM (the CD root or its folder DTU).\n"
-    "; Empty: _CD\\DTU\\_CDFILES next to this program, the CDPath of DTU.CFG,\n"
+    "; Empty: the folder _CD next to this program (in the game folder), the CDPath of DTU.CFG,\n"
     "; or any CD drive (also a mounted ISO/CUE image) that holds the game's CD.\n"
     "cd_path = %s\n";
 
@@ -246,7 +297,10 @@ static int write_config(const char *path)
             cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer,
             cfg.menu_key_delay, cfg.dialog_keys,
             cfg.volume, cfg.hit_sounds, cfg.music_hold,
-            cfg.physics_fps, cfg.one_hit, cfg.creature_shots, cfg.frame_rules, cfg.creature_stuck, cfg.ladder_fix, cfg.step_gap,
+            cfg.frame_rules, cfg.physics_fps, cfg.one_hit, cfg.creature_shots, cfg.creature_stuck, cfg.ladder_fix, cfg.step_gap,
+            dtu_rule_thac0, dtu_rule_level_hp, dtu_rule_haste, dtu_rule_stoneskin, dtu_rule_timers, dtu_rule_cure,
+            dtu_rule_creature_str, dtu_rule_backstab, dtu_rule_thief_points,
+            dtu_lvl_body, dtu_lvl_drow5, dtu_lvl_guild, dtu_lvl_keys, dtu_lvl_prison, dtu_lvl_scenery,
             cfg.walk_speed, cfg.args, cfg.cd_path);
     pad_write_config(f);
     return fclose(f) == 0;
@@ -257,13 +311,38 @@ static const char *const ini_keys[] = {
     "fullscreen", "width", "height", "shader", "scale", "aspect", "vsync", "fps_limit", "show_fps",
     "sprite_fix", "perspective_objects", "far_detail", "weapon_light", "smooth_animation", "full_lines_3d", "creature_floor",
     "speed", "vertical", "menu_pointer", "menu_key_delay", "dialog_keys", "volume", "hit_sounds", "music_hold",
-    "reference_fps", "one_hit", "creature_shots", "frame_rules", "creature_stuck", "ladder_fix", "footstep_gap",
+    "frame_rules", "reference_fps", "one_hit", "creature_shots", "creature_stuck", "ladder_fix", "footstep_gap",
+    "thac0_start", "level_hit_points", "haste", "stoneskin", "long_spells", "cure_keeps_aid", "creature_strength", "backstab", "thief_points", "body_width", "drow5_hatchling", "guild_members", "key_doors", "prison_items", "scenery_restore",
     "walk_speed", "args", "cd_path", "controller",
 };
 /* the sections of INI_TEXT and the controller section, in this order; a file
    with another layout (that of an older version) is written anew */
-static const char *const ini_sections = "video,graphics,mouse,controls,sound,frame,game,controller,";
+static const char *const ini_sections = "video,graphics,mouse,controls,sound,frame,rules,levels,game,controller,";
 #define N_INI_KEYS (int)(sizeof ini_keys / sizeof ini_keys[0])
+
+static const struct { const char *key; int32_t *var; } rule_settings[] = {
+    { "thac0_start", &dtu_rule_thac0 },
+    { "level_hit_points", &dtu_rule_level_hp },
+    { "haste", &dtu_rule_haste },
+    { "stoneskin", &dtu_rule_stoneskin },
+    { "long_spells", &dtu_rule_timers },
+    { "cure_keeps_aid", &dtu_rule_cure },
+    { "creature_strength", &dtu_rule_creature_str },
+    { "backstab", &dtu_rule_backstab },
+    { "thief_points", &dtu_rule_thief_points },
+    { "body_width", &dtu_lvl_body },
+    { "drow5_hatchling", &dtu_lvl_drow5 },
+    { "guild_members", &dtu_lvl_guild },
+    { "key_doors", &dtu_lvl_keys },
+    { "prison_items", &dtu_lvl_prison },
+    { "scenery_restore", &dtu_lvl_scenery },
+};
+static int rule_setting(const char *k, const char *v)
+{
+    for (size_t i = 0; i < sizeof rule_settings / sizeof rule_settings[0]; i++)
+        if (!strcmp(k, rule_settings[i].key)) { *rule_settings[i].var = atoi(v) != 0; return 1; }
+    return 0;
+}
 
 static void load_config(const char *path)
 {
@@ -296,6 +375,7 @@ static void load_config(const char *path)
             cfg.physics_fps = atoi(v) > 0 ? atoi(v) : 0;
             if (!strcmp(k, "physics_fps")) for (int i = 0; i < N_INI_KEYS; i++) if (!strcmp(ini_keys[i], "reference_fps")) seen[i] = 1;
         }
+        else if (rule_setting(k, v)) ;
         else if (!strcmp(k, "one_hit")) cfg.one_hit = atoi(v) != 0;
         else if (!strcmp(k, "creature_shots")) cfg.creature_shots = atoi(v) != 0;
         else if (!strcmp(k, "frame_rules")) cfg.frame_rules = atoi(v) != 0;
@@ -623,8 +703,8 @@ static void check_game_version(void)
 /* ---------------- the CD ----------------
    The levels (*.COW, *.HEN), fonts and some other files are read from the CD,
    in its folder DTU. The CD root (the folder that holds DTU) is, in order:
-   cd_path in the ini file (the CD root or its DTU folder), _CD\DTU\_CDFILES
-   next to the exe, the CDPath of DTU.CFG if it exists on this PC, the game
+   cd_path in the ini file (the CD root or its DTU folder), the folder _CD
+   next to the exe (until 1.1.3 _CD\DTU\_CDFILES, still accepted), the CDPath of DTU.CFG if it exists on this PC, the game
    folder itself if it holds the CD files, and any CD drive (also a mounted
    ISO/CUE image) that holds DTU\DTU.INI. Each may also be the CD's folder DTU
    itself; dos.c then takes D:\DTU as that folder. */
@@ -663,7 +743,9 @@ static void find_cd(void)
 #endif
     if (cfg.cd_path[0] && use_cd(cfg.cd_path, "cd_path in the ini file")) goto done;
     if (cfg.cd_path[0]) dtu_log("[cd] cd_path %s does not hold the CD (no DTU\\DTU.INI)", cfg.cd_path);
-    snprintf(p, sizeof p, "%s/_CD/DTU/_CDFILES", dtu_game_dir);
+    snprintf(p, sizeof p, "%s/_CD", dtu_game_dir);
+    if (use_cd(p, "the folder _CD next to the program")) goto done;
+    snprintf(p, sizeof p, "%s/_CD/DTU/_CDFILES", dtu_game_dir);                 /* the place until 1.1.3 */
     if (use_cd(p, "next to the program")) goto done;
     snprintf(p, sizeof p, "%s/DTU.CFG", dtu_game_dir);
     FILE *f = fopen(p, "rb");
@@ -692,7 +774,7 @@ static void find_cd(void)
         const SDL_MessageBoxData box = { SDL_MESSAGEBOX_WARNING, NULL, APP_NAME,
             "The CD of Descent to Undermountain was not found. The game reads its levels from it.\n\n"
             "Insert the CD or mount its image (ISO or CUE), or copy the contents of the CD to the folder "
-            "_CD\\DTU\\_CDFILES next to DTU-Enhanced.exe, or set cd_path in dtu-enhanced.ini to the folder "
+            "_CD next to DTU-Enhanced.exe (in the game folder), or set cd_path in dtu-enhanced.ini to the folder "
             "with the contents of the CD.", 2, b, NULL };
         int choice = 0;
         SDL_Init(SDL_INIT_VIDEO);
@@ -782,6 +864,12 @@ int main(int argc, char **argv)
     if (getenv("DTU_VERBOSE")) dtu_verbose = atoi(getenv("DTU_VERBOSE"));
     dtu_log("[sdl] fps limit %d (0 = none), reference %d fps (0 = original), mouse speed %.2f (vertical x%.2f), menu key delay %d ms, walk speed %d%%", cfg.fps_limit, cfg.physics_fps, cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_key_delay, cfg.walk_speed);
     dtu_log("[sdl] frame rules: one hit %d, creature shots %d, frame rules %d, creature stuck %d, ladder fix %d, footstep gap %d ms", cfg.one_hit, cfg.creature_shots, cfg.frame_rules, cfg.creature_stuck, cfg.ladder_fix, cfg.step_gap);
+    {
+        char buf[600] = "";
+        for (size_t i = 0; i < sizeof rule_settings / sizeof rule_settings[0]; i++)
+            snprintf(buf + strlen(buf), sizeof buf - strlen(buf), "%s%s %d", i ? ", " : "", rule_settings[i].key, *rule_settings[i].var);
+        dtu_log("[sdl] rules and levels: %s", buf);
+    }
     dtu_core_init(gargc, gargv);
     pad_init(pad_key, pad_mouse);
     if (plat_thread(game_thread, NULL, 8u << 20)) dtu_fatal("cannot start the game thread");

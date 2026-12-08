@@ -29,6 +29,8 @@ minute). You can also build everything yourself (see *Building*).
 - Frame-rate independent movement;
 - Rules of the original that count frames instead of time behave as at the DOS frame rate: one hit roll per swing, one shot per attack of a creature, creatures noticing you, idle animations (`[frame]` in the ini file);
 - Fixed original bug where ground-based creatures float in the air;
+- Fixed several bugs in the implementation of the AD&D 2e ruleset (THAC0 of a new character, Haste, Stone Skin, long-running spells, backstab and more; `[rules]` in the ini file);
+- Fixed bugs in levels and scripts: the Shadow Thieves attacking members of their own guild, key doors locking again, items lost in their prison, a passage some characters could not climb, and more (`[levels]` in the ini file);
 - Fixed original bug where using ladders got you stuck;
 - Dialogs can be selected with number keys;
 - Game controller support;
@@ -62,7 +64,7 @@ minute). You can also build everything yourself (see *Building*).
    `DTU-Enhanced.exe`, `SDL3.dll` and a folder `enhanced`.
 3. The game reads its levels from the CD. Insert the CD or mount its image (ISO
    or CUE): the program finds it by itself. A copy of the CD on disk works too:
-   copy it to `_CD\DTU\_CDFILES` next to the exe, or set `cd_path` in
+   copy it to the folder `_CD` next to the exe (in the game folder), or set `cd_path` in
    `dtu-enhanced.ini` to the folder with the copy (the CD root or its `DTU`
    folder).
 4. Start `DTU-Enhanced.exe`. The first time, a small window shows how the game
@@ -76,7 +78,9 @@ the folder `enhanced`: the program checks that this folder belongs to it.
 On first start the program writes `dtu-enhanced.ini` next to the exe. All
 settings are in that file, each with a short explanation, in sections by kind:
 `[video]`, `[graphics]`, `[mouse]`, `[controls]`, `[sound]`, `[frame]` (rules
-of the game that depend on the frame rate), `[game]` and `[controller]`. Every
+of the game that depend on the frame rate), `[rules]` (corrections of the AD&D
+rules), `[levels]` (corrections in levels and scripts), `[game]` and
+`[controller]`. Every
 improvement can be switched back to the original behaviour there (0). A file
 of an older version is rewritten in this layout with your values; the old file
 is kept as `dtu-enhanced.ini.bak`. A log is written to `dtu-enhanced.log`.
@@ -176,6 +180,11 @@ version 3 or later (see `LICENSE`).
 - [SDL3](https://www.libsdl.org/) and [zlib](https://zlib.net/), zlib licence.
 - The source code of Descent (Parallax Software), released in 1998, was a
   reference for the engine that the game is built on; none of it is included.
+- Many thanks to Jon Tamayo for [ASCENT-DTU](https://github.com/vorvek/ASCENT-DTU),
+  his source port of Descent to Undermountain. Its thorough documentation of
+  the game and of the defects of version 1.3 pointed the way to most of the
+  corrections in the `[frame]`, `[rules]` and `[levels]` sections; each one
+  was checked again in the code of the game before it was made here.
 
 Descent to Undermountain is © 1997 Interplay Productions. Dungeons & Dragons
 and Forgotten Realms are trademarks of Wizards of the Coast. This project is

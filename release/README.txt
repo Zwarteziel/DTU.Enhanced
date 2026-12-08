@@ -21,8 +21,8 @@ Installation
 
 3. The game reads its levels from its CD. Insert the CD or mount its image
    (ISO or CUE); Undermountain Enhanced finds it by itself. A copy of the CD
-   on disk works too: copy the contents of the CD to the folder
-   _CD\DTU\_CDFILES next to DTU-Enhanced.exe, or set cd_path in
+   on disk works too: copy the contents of the CD to the folder _CD
+   next to DTU-Enhanced.exe (in the game folder), or set cd_path in
    dtu-enhanced.ini (written at the first start) to the folder with the copy.
 
 4. Start DTU-Enhanced.exe.
@@ -58,6 +58,15 @@ improvement can be switched back to the original behaviour there.
 
 Game controllers work too; the buttons can be changed in the [controller]
 section of the ini file.
+
+
+Thanks
+------
+
+Many thanks to Jon Tamayo for ASCENT-DTU (github.com/vorvek/ASCENT-DTU), his
+source port of Descent to Undermountain. Its thorough documentation of the
+game and of the defects of version 1.3 pointed the way to most of the
+corrections in the [frame], [rules] and [levels] sections of the ini file.
 
 
 Licences
