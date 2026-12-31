@@ -12,6 +12,7 @@
 #include <errno.h>
 #include <sys/stat.h>
 #include "platform.h"
+#include "iso9660.h"
 #ifdef _WIN32
 #include <io.h>
 #include <direct.h>
@@ -24,15 +25,44 @@
 #endif
 
 #define MAXH 64
-static int htab[MAXH];             /* DOS handle -> host fd (-1 = free) */
+#define H_FREE (-1)
+#define H_IMG (-2)
+static int htab[MAXH];             /* DOS handle -> host fd (H_FREE; H_IMG = a file of the CD image) */
 static char hname[MAXH][64];
+static int himg[MAXH];             /* CD image: the entry of the file and the position in it */
+static uint32_t hpos[MAXH];
+#define BAD_HANDLE(h) ((h) >= MAXH || htab[h] == H_FREE)
+
+/* The CD as an image file (.iso, .cue with .bin, GOG's .gog with .bdn or
+   .ins): dtu_cd_dir names the image instead of a folder. The CD drive is then
+   served from it, read-only. */
+static Iso cd_iso;
+static int cd_img;
+int dos_is_cd_image(const char *path)
+{
+    const char *e = strrchr(path, '.');
+    static const char *const ext[] = { ".iso", ".cue", ".bin", ".img", ".gog", ".bdn", ".ins" };
+    if (!e || strchr(e, '/') || strchr(e, '\\')) return 0;
+    for (size_t i = 0; i < sizeof ext / sizeof ext[0]; i++) if (!strcasecmp(e, ext[i])) return 1;
+    return 0;
+}
+/* 1 if the image holds the CD of the game (DTU\DTU.INI or DTU\HMC.COW) */
+int dos_cd_image_ok(const char *path)
+{
+    Iso t;
+    if (iso_open(&t, path)) return 0;
+    int ok = iso_find(&t, "DTU\\DTU.INI") >= 0 || iso_find(&t, "DTU\\HMC.COW") >= 0;
+    iso_close(&t);
+    return ok;
+}
 static int cur_drive = 2;          /* C: */
 static char cwd[26][128];          /* per drive, DOS style without drive, e.g. "\" */
 static uint32_t dta_addr;
 static int cd_letter = 3;          /* D: */
 
-/* findfirst state, kept per DTA */
-typedef struct { uint32_t dta; char dir[1024]; char pat[16]; int attr; DIR *d; } find_state;
+/* findfirst state, kept per DTA (img: a folder of the CD image, its entry
+   or -2 for the root, and the next entry to look at) */
+typedef struct { uint32_t dta; char dir[1024]; char pat[16]; int attr; DIR *d; int img, idir, inext; } find_state;
 static find_state fs[8];
 
 static int find_ci(const char *dir, const char *name, char *out, size_t outlen);
@@ -49,8 +79,14 @@ void dos_init(void)
         const char *e = getenv("DTU_CLOCK");
         clock_base = (e ? atof(e) : (double)time(NULL)) - plat_now();
     }
-    for (int i = 0; i < MAXH; i++) htab[i] = -1;
-    htab[0] = 0; htab[1] = 1; htab[2] = 2; htab[3] = -1; htab[4] = -1;
+    for (int i = 0; i < MAXH; i++) htab[i] = H_FREE;
+    htab[0] = 0; htab[1] = 1; htab[2] = 2; htab[3] = H_FREE; htab[4] = H_FREE;
+    if (dtu_cd_dir[0] && dos_is_cd_image(dtu_cd_dir)) {
+        if (iso_open(&cd_iso, dtu_cd_dir) == 0) {
+            cd_img = 1;
+            dtu_log("[dos] the CD is the image %s (\"%s\", %d files and folders, %u bytes per sector)", dtu_cd_dir, cd_iso.label, cd_iso.n, cd_iso.sector);
+        } else dtu_log("[dos] cannot read the CD image %s", dtu_cd_dir);
+    }
     strcpy(hname[0], "stdin"); strcpy(hname[1], "stdout"); strcpy(hname[2], "stderr");
     for (int i = 0; i < 26; i++) strcpy(cwd[i], "\\");
     dta_addr = (PSP_SEG << 4) + 0x80;
@@ -168,10 +204,63 @@ int dos_host_path(const char *dospath, char *out, size_t outlen, int must_exist)
     return 1;
 }
 
+/* DOS path on the CD drive of an image -> its entry (-2 = the root, -1 = not
+   there); -3 if the path is not on the CD drive or there is no image. As with
+   a folder, D:\\DTU may also be the root (an image of the folder DTU itself). */
+static int cd_image_entry(const char *dospath)
+{
+    char full[260], out[200] = "";
+    int drive = cur_drive;
+    const char *p = dospath;
+    if (p[0] && p[1] == ':') { drive = toupper((unsigned char)p[0]) - 'A'; p += 2; }
+    if (!cd_img || drive != cd_letter) return -3;
+    if (*p == '\\' || *p == '/') snprintf(full, sizeof full, "%s", p);
+    else snprintf(full, sizeof full, "%s%s%s", cwd[drive], strcmp(cwd[drive], "\\") ? "\\" : "", p);
+    for (char *s = full; *s; ) {
+        char comp[64]; size_t n = 0;
+        while (*s == '\\' || *s == '/') s++;
+        if (!*s) break;
+        while (*s && *s != '\\' && *s != '/' && n < sizeof comp - 1) comp[n++] = *s++;
+        comp[n] = 0;
+        if (!strcmp(comp, ".")) continue;
+        if (!strcmp(comp, "..")) { char *q = strrchr(out, '\\'); if (q) *q = 0; else out[0] = 0; continue; }
+        size_t l = strlen(out);
+        if (l + n + 2 >= sizeof out) return -1;
+        snprintf(out + l, sizeof out - l, "%s%s", l ? "\\" : "", comp);
+    }
+    if (!out[0]) return -2;
+    int e = iso_find(&cd_iso, out);
+    if (e < 0 && !strncasecmp(out, "DTU", 3) && (out[3] == 0 || out[3] == '\\') && iso_find(&cd_iso, "DTU") < 0)
+        e = out[3] ? iso_find(&cd_iso, out + 4) : -2;
+    return e;
+}
+
+static void iso_dos_time(const uint8_t *d, uint16_t *dtime, uint16_t *ddate)
+{
+    int y = d[0] + 1900;
+    *dtime = (uint16_t)((d[3] << 11) | (d[4] << 5) | (d[5] / 2));
+    *ddate = (uint16_t)(((y < 1980 ? 0 : y - 1980) << 9) | (d[1] << 5) | d[2]);
+}
+
+/* for the host side (the movies): read a file of the CD image */
+int dos_cd_image_file(const char *dospath)
+{
+    int e = cd_image_entry(dospath);
+    return e >= 0 && !cd_iso.e[e].isdir ? e : -1;
+}
+uint32_t dos_cd_image_read(int entry, uint32_t pos, void *buf, uint32_t n) { return iso_read(&cd_iso, entry, pos, buf, n); }
+
+static int new_img_handle(int entry, const char *name)
+{
+    for (int i = 5; i < MAXH; i++)
+        if (htab[i] == H_FREE) { htab[i] = H_IMG; himg[i] = entry; hpos[i] = 0; snprintf(hname[i], sizeof hname[i], "%s", name); return i; }
+    return -1;
+}
+
 static int new_handle(int fd, const char *name)
 {
     for (int i = 5; i < MAXH; i++)
-        if (htab[i] < 0) { htab[i] = fd; snprintf(hname[i], sizeof hname[i], "%s", name); return i; }
+        if (htab[i] == H_FREE) { htab[i] = fd; snprintf(hname[i], sizeof hname[i], "%s", name); return i; }
     return -1;
 }
 
@@ -213,6 +302,26 @@ static int find_next(find_state *f, dtu_regs *r)
 {
     struct dirent *de;
     uint8_t *dta = PTR(f->dta);
+    if (f->img) {
+        while (f->inext < cd_iso.n) {
+            const IsoEntry *e = &cd_iso.e[f->inext++];
+            if (e->parent != (f->idir == -2 ? -1 : f->idir) || !wild_match(f->pat, e->name)) continue;
+            if (e->isdir && !(f->attr & 0x10)) continue;
+            uint16_t t, dd;
+            iso_dos_time(e->date, &t, &dd);
+            dta[0x15] = e->isdir ? 0x11 : 0x21;          /* read-only, as on a CD */
+            memcpy(dta + 0x16, &t, 2);
+            memcpy(dta + 0x18, &dd, 2);
+            memcpy(dta + 0x1A, &e->size, 4);
+            memset(dta + 0x1E, 0, 13);
+            for (int i = 0; i < 12 && e->name[i]; i++) dta[0x1E + i] = (uint8_t)e->name[i];
+            CLR_CF();
+            return 1;
+        }
+        f->img = 0;
+        dos_err(r, 0x12);
+        return 0;
+    }
     while (f->d && (de = readdir(f->d))) {
         char hp[1400];
         struct stat st;
@@ -298,6 +407,7 @@ static void dos_int21_call(dtu_regs *r)
         dtu_log("[dos] chdir %s -> %c:%s", (char *)PTR(EDX), 'A' + dr, cwd[dr]);
         break; }
     case 0x39: case 0x3A:
+        if (cd_image_entry(PTR(EDX)) != -3) { dos_err(r, 5); break; }
         if (!dos_host_path(PTR(EDX), hp, sizeof hp, ah == 0x3A)) { dos_err(r, 3); break; }
         if ((ah == 0x39 ? mkdir(hp, 0755) : rmdir(hp)) != 0 && errno != EEXIST) dos_err(r, errno_to_dos(errno));
         dtu_log("[dos] %s %s", ah == 0x39 ? "mkdir" : "rmdir", (char *)PTR(EDX));
@@ -322,8 +432,19 @@ static void dos_int21_call(dtu_regs *r)
                 }
             }
             flags = m == 0 ? O_RDONLY : m == 1 ? O_WRONLY : O_RDWR;
+            int ie = cd_image_entry(name);
+            if (ie != -3) {
+                if (ie < 0 || cd_iso.e[ie].isdir) { dtu_log("[dos] open %s (mode %d) -> not found in the CD image", name, AL); dos_err(r, 2); break; }
+                if (m != 0) { dos_err(r, 5); break; }
+                h = new_img_handle(ie, name);
+                if (h < 0) { dos_err(r, 4); break; }
+                dtu_log("[dos] open %s -> handle %d (CD image, %u bytes)", name, h, cd_iso.e[ie].size);
+                EAX = (uint32_t)h;
+                break;
+            }
             if (!dos_host_path(name, hp, sizeof hp, 1)) { dtu_log("[dos] open %s (mode %d) -> not found", name, AL); dos_err(r, 2); break; }
         } else {
+            if (cd_image_entry(name) != -3) { dos_err(r, 5); break; }
             flags = O_RDWR | O_CREAT | (ah == 0x5B ? O_EXCL : O_TRUNC);
             if (!dos_host_path(name, hp, sizeof hp, 0)) { dtu_log("[dos] create %s -> no path", name); dos_err(r, 3); break; }
         }
@@ -339,6 +460,18 @@ static void dos_int21_call(dtu_regs *r)
         int fd, h, act = DL, flags;
         int m = BL & 3;
         flags = m == 0 ? O_RDONLY : m == 1 ? O_WRONLY : O_RDWR;
+        {
+            int ie = cd_image_entry(name);
+            if (ie != -3) {
+                if (ie < 0 || cd_iso.e[ie].isdir) { dos_err(r, 2); break; }
+                if (m != 0 || (act & 3) == 2) { dos_err(r, 5); break; }
+                h = new_img_handle(ie, name);
+                if (h < 0) { dos_err(r, 4); break; }
+                ECX = 1; EAX = (uint32_t)h;
+                dtu_log("[dos] extopen %s -> handle %d (CD image)", name, h);
+                break;
+            }
+        }
         int exists = dos_host_path(name, hp, sizeof hp, 1);
         if (!exists) {
             if (!(act & 0x10) || !dos_host_path(name, hp, sizeof hp, 0)) { dos_err(r, 2); break; }
@@ -352,19 +485,26 @@ static void dos_int21_call(dtu_regs *r)
         EAX = (uint32_t)h;
         break; }
     case 0x3E:
-        if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
-        if (BX > 4) { close(htab[BX]); htab[BX] = -1; }
+        if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
+        if (BX > 4) { if (htab[BX] >= 0) close(htab[BX]); htab[BX] = H_FREE; }
         break;
     case 0x3F: {
-        if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
+        if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
         if (BX == 0) { EAX = 0; break; }
+        if (htab[BX] == H_IMG) {
+            uint32_t n = iso_read(&cd_iso, himg[BX], hpos[BX], PTR(EDX), ECX);
+            hpos[BX] += n;
+            EAX = n;
+            break;
+        }
         ssize_t n = read(htab[BX], PTR(EDX), ECX);
         if (n < 0) { dos_err(r, 5); break; }
         if (dtu_verbose > 1) dtu_log("[dos] read %d (%s) %u -> %zd", BX, hname[BX], ECX, n);
         EAX = (uint32_t)n;
         break; }
     case 0x40: {
-        if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
+        if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
+        if (htab[BX] == H_IMG) { dos_err(r, 5); break; }
         if (BX == 1 || BX == 2) {
             char buf[512]; size_t n = ECX < 511 ? ECX : 511;
             memcpy(buf, PTR(EDX), n); buf[n] = 0;
@@ -382,24 +522,41 @@ static void dos_int21_call(dtu_regs *r)
         EAX = (uint32_t)n;
         break; }
     case 0x41:
+        if (cd_image_entry(PTR(EDX)) != -3) { dos_err(r, 5); break; }
         if (!dos_host_path(PTR(EDX), hp, sizeof hp, 1) || unlink(hp)) { dos_err(r, 2); break; }
         dtu_log("[dos] delete %s", (char *)PTR(EDX));
         break;
     case 0x42: {
-        if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
+        if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
         off_t o = (off_t)(int32_t)(((uint32_t)CX << 16) | DX);
+        if (htab[BX] == H_IMG) {
+            int64_t np = (AL == 0 ? 0 : AL == 1 ? (int64_t)hpos[BX] : (int64_t)cd_iso.e[himg[BX]].size) + (int64_t)o;
+            if (np < 0) { dos_err(r, 0x19); break; }
+            hpos[BX] = (uint32_t)np;
+            AX = (uint16_t)np; DX = (uint16_t)(np >> 16);
+            break;
+        }
         off_t res = lseek(htab[BX], o, AL == 0 ? SEEK_SET : AL == 1 ? SEEK_CUR : SEEK_END);
         if (res < 0) { dos_err(r, 0x19); break; }
         AX = (uint16_t)res; DX = (uint16_t)(res >> 16);
         break; }
     case 0x43:
+        {
+            int ie = cd_image_entry(PTR(EDX));
+            if (ie != -3) {
+                if (ie == -1) { dos_err(r, 2); break; }
+                if (AL == 0) CX = (ie == -2 || cd_iso.e[ie].isdir) ? 0x11 : 0x21;
+                else dos_err(r, 5);
+                break;
+            }
+        }
         if (!dos_host_path(PTR(EDX), hp, sizeof hp, 1)) { dtu_log("[dos] attr %s -> not found", (char *)PTR(EDX)); dos_err(r, 2); break; }
         if (AL == 0) { struct stat st; stat(hp, &st); CX = S_ISDIR(st.st_mode) ? 0x10 : 0x20; }
         break;
     case 0x44:
         switch (AL) {
         case 0x00:
-            if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
+            if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
             DX = BX <= 2 ? (BX == 0 ? 0x80C1 : 0x80C2) : (uint16_t)cur_drive;
             break;
         case 0x01: break;
@@ -410,7 +567,8 @@ static void dos_int21_call(dtu_regs *r)
         }
         break;
     case 0x45: {
-        if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
+        if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
+        if (htab[BX] == H_IMG) { int h = new_img_handle(himg[BX], hname[BX]); if (h < 0) { dos_err(r, 4); break; } hpos[h] = hpos[BX]; EAX = (uint32_t)h; break; }
         int h = new_handle(dup(htab[BX]), hname[BX]);
         EAX = (uint32_t)h; break; }
     case 0x4E: {
@@ -418,7 +576,7 @@ static void dos_int21_call(dtu_regs *r)
         char dirpart[260], *bs;
         find_state *f = NULL;
         for (int i = 0; i < 8; i++) if (fs[i].dta == dta_addr) { f = &fs[i]; break; }
-        if (!f) for (int i = 0; i < 8; i++) if (!fs[i].d) { f = &fs[i]; break; }
+        if (!f) for (int i = 0; i < 8; i++) if (!fs[i].d && !fs[i].img) { f = &fs[i]; break; }
         if (!f) { f = &fs[0]; }
         if (f->d) { closedir(f->d); f->d = NULL; }
         snprintf(dirpart, sizeof dirpart, "%s", spec);
@@ -426,7 +584,17 @@ static void dos_int21_call(dtu_regs *r)
         if (!bs) bs = strrchr(dirpart, ':');
         if (bs) { snprintf(f->pat, sizeof f->pat, "%s", bs + 1); bs[1] = 0; }
         else { snprintf(f->pat, sizeof f->pat, "%s", dirpart); strcpy(dirpart, "."); }
-        f->dta = dta_addr; f->attr = CX;
+        f->dta = dta_addr; f->attr = CX; f->img = 0;
+        {
+            int ie = cd_image_entry(dirpart);
+            if (ie != -3) {
+                if (ie == -1 || (ie >= 0 && !cd_iso.e[ie].isdir)) { dtu_log("[dos] findfirst %s -> no dir (CD image)", spec); dos_err(r, 3); break; }
+                f->img = 1; f->idir = ie; f->inext = 0;
+                if (find_next(f, r)) dtu_log("[dos] findfirst %s -> %s (CD image)", spec, (char *)PTR(dta_addr + 0x1E));
+                else { dtu_log("[dos] findfirst %s -> none (CD image)", spec); dos_err(r, 2); }
+                break;
+            }
+        }
         if (!dos_host_path(dirpart, f->dir, sizeof f->dir, 1)) { dtu_log("[dos] findfirst %s -> no dir", spec); dos_err(r, 3); break; }
         f->d = opendir(f->dir);
         if (find_next(f, r)) dtu_log("[dos] findfirst %s -> %s", spec, (char *)PTR(dta_addr + 0x1E));
@@ -440,11 +608,13 @@ static void dos_int21_call(dtu_regs *r)
         break; }
     case 0x56: {
         char hp2[1200];
+        if (cd_image_entry(PTR(EDX)) != -3 || cd_image_entry(PTR(EDI)) != -3) { dos_err(r, 5); break; }
         if (!dos_host_path(PTR(EDX), hp, sizeof hp, 1) || !dos_host_path(PTR(EDI), hp2, sizeof hp2, 0) || rename(hp, hp2)) { dos_err(r, 2); break; }
         dtu_log("[dos] rename %s -> %s", (char *)PTR(EDX), (char *)PTR(EDI));
         break; }
     case 0x57:
-        if (BX >= MAXH || htab[BX] < 0) { dos_err(r, 6); break; }
+        if (BAD_HANDLE(BX)) { dos_err(r, 6); break; }
+        if (htab[BX] == H_IMG) { if (AL == 0) { uint16_t t, d; iso_dos_time(cd_iso.e[himg[BX]].date, &t, &d); CX = t; DX = d; } break; }
         if (AL == 0) { struct stat st; uint16_t t, d; fstat(htab[BX], &st); dos_time(st.st_mtime, &t, &d); CX = t; DX = d; }
         break;
     case 0x48: dtu_log("[dos] alloc %u paras", BX); { uint32_t mx; uint32_t s = dosmem_alloc(BX, &mx); if (s) AX = (uint16_t)s; else { BX = (uint16_t)mx; dos_err(r, 8); } } break;

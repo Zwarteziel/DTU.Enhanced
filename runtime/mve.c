@@ -242,14 +242,31 @@ static void audio_frame(mve *m, const uint8_t *d, int len, int silence)
 static uint16_t u16(const uint8_t *p) { return (uint16_t)(p[0] | p[1] << 8); }
 static uint32_t u32(const uint8_t *p) { return u16(p) | (uint32_t)u16(p + 2) << 16; }
 
+/* the movie file: on the host, or a file of the CD image (dos.c) */
+typedef struct { FILE *f; int ent; uint32_t pos; } msrc;
+static size_t msrc_read(void *b, size_t n, msrc *s)
+{
+    if (s->f) return fread(b, 1, n, s->f);
+    uint32_t k = dos_cd_image_read(s->ent, s->pos, b, (uint32_t)n);
+    s->pos += k;
+    return k;
+}
+
+static int mve_play_src(msrc *f, const char *path);
 int mve_play(const char *path)
 {
-    FILE *f = fopen(path, "rb");
-    if (!f) { dtu_log("[mve] cannot open %s", path); return 0; }
+    msrc s = { fopen(path, "rb"), -1, 0 };
+    if (!s.f) { dtu_log("[mve] cannot open %s", path); return 0; }
+    int a = mve_play_src(&s, path);
+    fclose(s.f);
+    return a;
+}
+
+static int mve_play_src(msrc *f, const char *path)
+{
     uint8_t hdr[26];
-    if (fread(hdr, 1, 26, f) != 26 || memcmp(hdr, "Interplay MVE File\x1A", 19)) {
+    if (msrc_read(hdr, 26, f) != 26 || memcmp(hdr, "Interplay MVE File\x1A", 19)) {
         dtu_log("[mve] %s: not an MVE file", path);
-        fclose(f);
         return 0;
     }
     mve m;
@@ -261,13 +278,14 @@ int mve_play(const char *path)
     uint8_t *chunk = NULL;
     size_t chunk_cap = 0;
     video_movie_begin();
+    io_movie_begin();
 
     while (!done) {
         uint8_t ch[4];
-        if (fread(ch, 1, 4, f) != 4) break;
+        if (msrc_read(ch, 4, f) != 4) break;
         size_t clen = u16(ch);
         if (clen > chunk_cap) { free(chunk); chunk_cap = clen + 65536; chunk = malloc(chunk_cap); if (!chunk) break; }
-        if (fread(chunk, 1, clen, f) != clen) break;
+        if (msrc_read(chunk, clen, f) != clen) break;
         for (size_t q = 0; q + 4 <= clen && !done; ) {
             int olen = u16(chunk + q), op = chunk[q + 2], ver = chunk[q + 3];
             const uint8_t *d = chunk + q + 4;
@@ -356,7 +374,6 @@ int mve_play(const char *path)
         fe_audio_close(FE_MOVIE);
     }
     dtu_log("[mve] %ld frames%s", frames, aborted ? ", stopped by a key" : "");
-    fclose(f);
     free(chunk); free(m.cur); free(m.prev); free(m.map);
     return aborted;
 }
@@ -368,6 +385,13 @@ void mve_play_guest(dtu_regs *r)
     char hp[1024];
     const char *name = PTR(EAX);
     *(uint32_t *)DATA(0x142258) = 0;
+    int ie = dos_cd_image_file(name);
+    if (ie >= 0) {
+        msrc s = { NULL, ie, 0 };
+        dtu_log("[mve] playing %s (CD image)", name);
+        if (mve_play_src(&s, name)) *(uint32_t *)DATA(0x142254) = 0;
+        return;
+    }
     if (!dos_host_path(name, hp, sizeof hp, 1)) { dtu_log("[mve] %s not found", name); return; }
     dtu_log("[mve] playing %s", name);
     if (mve_play(hp)) *(uint32_t *)DATA(0x142254) = 0;   /* a key skips the rest of the intro, as in the original */

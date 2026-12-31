@@ -134,6 +134,10 @@ void video_movie_frame(const uint8_t *pic, int w, int h, const uint8_t *pal);
 
 /* mve.c: Interplay MVE movies */
 int  mve_play(const char *hostpath);   /* 1 = stopped by a key */
+int  dos_is_cd_image(const char *path);           /* .iso .cue .bin .img .gog .bdn .ins */
+int  dos_cd_image_ok(const char *path);           /* the image holds DTU\DTU.INI or DTU\HMC.COW */
+int  dos_cd_image_file(const char *dospath);      /* entry of a file of the CD image, or -1 */
+uint32_t dos_cd_image_read(int entry, uint32_t pos, void *buf, uint32_t n);
 void mve_play_guest(dtu_regs *r);     /* the game's movie function (0x96439) */
 
 /* front end: sound output (16-bit signed, interleaved); stubs in the headless build */
@@ -163,10 +167,12 @@ void frame_bad_pointer(dtu_regs *r);
 void rules_backstab(dtu_regs *r);
 void rules_guild_mark(dtu_regs *r);
 void rules_guild_check(dtu_regs *r);
+void frame_face_edge(dtu_regs *r);
+void rules_new_character(void);
 void rules_frame(void);
 extern int32_t dtu_rule_thac0, dtu_rule_level_hp, dtu_rule_haste, dtu_rule_stoneskin, dtu_rule_timers, dtu_rule_cure,
                dtu_rule_creature_str, dtu_rule_backstab, dtu_rule_thief_points;
-extern int32_t dtu_lvl_body, dtu_lvl_drow5, dtu_lvl_guild, dtu_lvl_keys, dtu_lvl_prison, dtu_lvl_scenery;
+extern int32_t dtu_lvl_body, dtu_lvl_drow5, dtu_lvl_guild, dtu_lvl_keys, dtu_lvl_prison, dtu_lvl_scenery, dtu_lvl_edges, dtu_lvl_ending, dtu_lvl_flags;
 void render_sound_fallback(dtu_regs *r);
 void render_sound_at_pos(dtu_regs *r);
 void menu_mouse(dtu_regs *r);
@@ -180,6 +186,7 @@ void render_scale_draw(void);
 /* sos.c: HMI SOS digital sound replaced by a mixer */
 void sos_call(int fn, dtu_regs *r);
 int  io_movie_poll(void);
+void io_movie_begin(void);
 void io_idle_poll(void);            /* a busy-wait poll outside the main loop: throttled */
 
 /* io.c */
@@ -190,6 +197,7 @@ void dtu_run_timer(dtu_stack *s);
 void io_key_byte(uint8_t b);
 void io_mouse(int dx, int dy, int buttons);
 void io_add_mouse(double t, int x, int y, int b);
+extern volatile double io_pace_period, io_pace_refresh, io_vsync_t;   /* frame pacing, 0 = off */
 extern volatile int io_fps_limit;        /* frames per second, 0 = no limit */
 extern volatile int io_physics_fps, io_ladder_fix, io_frame_rules, io_creature_stuck;
 extern int32_t dtu_fix_one_hit, dtu_fix_shots;

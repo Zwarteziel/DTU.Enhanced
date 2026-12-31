@@ -130,7 +130,21 @@ void *plat_alloc_fixed(uint32_t addr, uint32_t size)
 void *plat_alloc32(uint32_t size)
 {
     void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_32BIT, -1, 0);
-    return p == MAP_FAILED ? NULL : p;
+    if (p != MAP_FAILED && (uintptr_t)p + size <= 0x80000000u) return p;
+    if (p != MAP_FAILED) munmap(p, size);
+    /* MAP_32BIT not honoured (qemu-x86_64 on another host): look for a free
+       place below 2 GB ourselves */
+    static uintptr_t next = 0x40000000u;
+    uint32_t len = (size + 0xFFFF) & ~0xFFFFu;
+    for (int round = 0; round < 2; round++) {
+        for (uintptr_t a = next; a + len <= 0x80000000u; a += 0x10000) {
+            p = mmap((void *)a, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+            if (p == (void *)a) { next = a + len; return p; }
+            if (p != MAP_FAILED) munmap(p, size);
+        }
+        next = 0x40000000u;
+    }
+    return NULL;
 }
 void plat_free32(void *p, uint32_t size) { munmap(p, size); }
 int plat_readable(uint32_t addr, uint32_t len)

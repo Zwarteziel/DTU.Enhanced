@@ -148,8 +148,17 @@ void io_add_mouse(double t, int x, int y, int b)
 }
 static int nkeys;
 
+/* keys held down, as the producer of the queue sees them (index: 0x80 = E0
+   prefix, plus the code), so that a movie knows which keys were held before it
+   started; the movie's own copy follows the bytes it takes from the queue */
+static volatile uint8_t key_held[256];
+static uint8_t movie_held[256];
+
 void io_key_byte(uint8_t b)
 {
+    static int e0;
+    if (b == 0xE0) e0 = 1;
+    else { key_held[(e0 ? 0x80 : 0) | (b & 0x7F)] = !(b & 0x80); e0 = 0; }
     unsigned t = kq_tail;
     if (((t + 1) & (KQ - 1)) == (kq_head & (KQ - 1))) return;   /* full: drop */
     kq[t & (KQ - 1)] = b;
@@ -381,6 +390,9 @@ static void timer_thread(void *arg)
    its frame time (0x40E91). DTU limits that frame time to 1/150 s .. 1/5 s,
    so above 150 fps the game runs faster than real time. */
 volatile int io_fps_limit = 60;
+/* frame pacing (sdl_main.c): the frame period as a whole number of monitor
+   refreshes, the refresh period and the time of the last refresh (0 = off) */
+volatile double io_pace_period, io_pace_refresh, io_vsync_t;
 /* DTU damps the player's velocity by 1/3 per frame when there is no forward
    input (0x2C02E), e.g. while strafing. That makes strafing slower at higher
    frame rates. With io_physics_fps > 0 the damping is scaled with the frame
@@ -519,6 +531,39 @@ void dtu_frame_hook(dtu_stack *s)
             if (po) { const int32_t *p = (const int32_t *)((uint8_t *)PTR(po) + 0x14); const int32_t *fv = (const int32_t *)((uint8_t *)PTR(po) + 0x38); dtu_log("[ptrace] %lu %.2f %.2f %.2f seg %d fv %.3f %.3f", frame_count, p[0] / 65536.0, p[1] / 65536.0, p[2] / 65536.0, *(int16_t *)((uint8_t *)PTR(po) + 0xE), fv[0] / 65536.0, fv[2] / 65536.0); }
         }
     }
+    {   /* test: DTU_TELEPORT=frame,seg,x,y,z,fx,fz puts the player at a place, looking along (fx, 0, fz) */
+        static int init; static long tf = -1; static double tv[6]; static int tseg;
+        if (!init) { init = 1; const char *e = getenv("DTU_TELEPORT");
+            if (e && sscanf(e, "%ld,%d,%lf,%lf,%lf,%lf,%lf", &tf, &tseg, &tv[0], &tv[1], &tv[2], &tv[3], &tv[4]) != 7) tf = -1; }
+        uint32_t po = *(volatile uint32_t *)DATA(0x30DF14);
+        if (tf >= 0 && (long)frame_count == tf && po) {
+            uint8_t *o = (uint8_t *)PTR(po);
+            int32_t *q = (int32_t *)(o + 0x14), *m = (int32_t *)(o + 0x20);
+            double n = sqrt(tv[3] * tv[3] + tv[4] * tv[4]), fx = tv[3] / n, fz = tv[4] / n;
+            q[0] = (int32_t)(tv[0] * 65536); q[1] = (int32_t)(tv[1] * 65536); q[2] = (int32_t)(tv[2] * 65536);
+            *(int16_t *)(o + 0xE) = (int16_t)tseg;
+            m[0] = (int32_t)(fz * 65536); m[1] = 0; m[2] = (int32_t)(-fx * 65536);     /* rvec */
+            m[3] = 0; m[4] = 65536; m[5] = 0;                                            /* uvec */
+            m[6] = (int32_t)(fx * 65536); m[7] = 0; m[8] = (int32_t)(fz * 65536);       /* fvec */
+            dtu_log("[test] player put in segment %d at %.2f %.2f %.2f", tseg, tv[0], tv[1], tv[2]);
+            /* DTU_OPENWALL=w,seg,side[,w2..]: the walls from w on (the first one found by its segment
+               and side) get type 4 (open), for a test behind closed walls */
+            const char *ow = getenv("DTU_OPENWALL"); int w0, wseg, wside;
+            if (ow && sscanf(ow, "%d,%d,%d", &w0, &wseg, &wside) == 3) {
+                for (uint32_t a = 0x120000; a < 0x460000; a += 4) {
+                    const int32_t *w = (const int32_t *)DATA(a);
+                    if (w[0] == wseg && w[1] == wside && w[3] == -1 && ((const uint8_t *)w)[16] == 5) {
+                        uint8_t *base = (uint8_t *)DATA(a) - w0 * 24;
+                        for (const char *c = strchr(strchr(strchr(ow, ',') + 1, ',') + 1, ','); c; c = strchr(c + 1, ',')) {
+                            int n = atoi(c + 1); base[n * 24 + 16] = 4;
+                            dtu_log("[test] wall %d opened (walls at %06X)", n, (unsigned)(a - w0 * 24));
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+    }
     {   /* test: DTU_GODMODE=1 keeps the player's hit points up (fights in headless tests) */
         static int g = -1;
         if (g < 0) g = getenv("DTU_GODMODE") != NULL;
@@ -560,10 +605,24 @@ void dtu_frame_hook(dtu_stack *s)
     static unsigned long fps_n0;
     double t = now();
     int lim = io_fps_limit;
+    double pace = io_pace_period;
+    if (pace > 0) lim = 1;
     if (lim > 0) {
-        double period = 1.0 / lim;
+        double period = pace > 0 ? pace : 1.0 / lim;
         deadline += period;
         if (deadline < t - period || deadline > t + period) deadline = t;   /* fell behind or limit changed */
+        if (pace > 0) {
+            /* the next frame starts just after a refresh of the monitor, so that
+               it is ready for the next one and every frame stays on the screen
+               for the same number of refreshes: the start is moved a quarter of
+               the way to that phase each frame (the period stays exact) */
+            double rp = io_pace_refresh, vt = io_vsync_t;
+            if (rp > 0 && vt > 0 && t - vt < 0.25) {
+                double ph = fmod(deadline - vt - 0.001, rp);
+                if (ph < 0) ph += rp;
+                deadline -= (ph > rp / 2 ? ph - rp : ph) * 0.25;
+            }
+        }
         double left = deadline - t;
         if (left > 0.002) plat_sleep_ms((int)((left - 0.0015) * 1000));
         while (now() < deadline) {}
@@ -918,18 +977,31 @@ void dtu_run_timer(dtu_stack *s)
     housekeeping(t);
 }
 
+/* At the start of a movie: the keys held now (the walk keys, or the key that
+   ended the fight) do not skip it, nor do their typematic repeats. */
+void io_movie_begin(void)
+{
+    for (int i = 0; i < 256; i++) movie_held[i] = key_held[i];
+}
+
 /* While a movie plays (mve.c) the game's interrupts do not run: scripted keys,
    screenshots and the time limit are handled here. Returns 1 if a key was
-   pressed since the last call; all waiting keys are consumed. */
+   newly pressed since the last call (not a repeat of a key held down); all
+   waiting keys are consumed. */
 int io_movie_poll(void)
 {
     double t = now();
     int pressed = 0;
+    static int e0;
     script_keys(t);
     while (kq_head != __atomic_load_n(&kq_tail, __ATOMIC_ACQUIRE)) {
         uint8_t b = kq[kq_head & (KQ - 1)];
         kq_head++;
-        if (b != 0xE0 && !(b & 0x80)) pressed = 1;
+        if (b == 0xE0) { e0 = 1; continue; }
+        int k = (e0 ? 0x80 : 0) | (b & 0x7F);
+        e0 = 0;
+        if (b & 0x80) movie_held[k] = 0;
+        else if (!movie_held[k]) { movie_held[k] = 1; pressed = 1; }
     }
     housekeeping(t);
     return pressed;

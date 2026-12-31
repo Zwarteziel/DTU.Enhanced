@@ -19,11 +19,13 @@ Installation
 2. Unpack this zip file into the game folder, the folder with DTUGAME.EXE.
    You get DTU-Enhanced.exe, SDL3.dll and a folder called "enhanced".
 
-3. The game reads its levels from its CD. Insert the CD or mount its image
-   (ISO or CUE); Undermountain Enhanced finds it by itself. A copy of the CD
-   on disk works too: copy the contents of the CD to the folder _CD
-   next to DTU-Enhanced.exe (in the game folder), or set cd_path in
-   dtu-enhanced.ini (written at the first start) to the folder with the copy.
+3. The game reads its levels from its CD. Insert the CD or mount its image;
+   Undermountain Enhanced finds it by itself. An image file of the CD works
+   without mounting it (ISO, CUE with BIN, or the files of the GOG version):
+   put it in the folder _CD next to DTU-Enhanced.exe (in the game folder),
+   or leave it in the game folder. A copy of the contents of the CD in the
+   folder _CD works too. Or set cd_path in dtu-enhanced.ini (written at the
+   first start) to the image or to the folder with the copy.
 
 4. Start DTU-Enhanced.exe.
 

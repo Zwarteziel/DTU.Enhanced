@@ -315,6 +315,8 @@ void X86_InterruptProcedure(uint32_t num, dtu_regs *r)
     if (num == 0xEF0030) { rules_backstab(r); return; }
     if (num == 0xEF0031) { rules_guild_mark(r); return; }
     if (num == 0xEF0032) { rules_guild_check(r); return; }
+    if (num == 0xEF0033) { frame_face_edge(r); return; }
+    if (num == 0xEF0034) { rules_new_character(); return; }
     if ((num & 0xFFFF00) == 0xEF0100) { sos_call((int)(num & 0xFF), r); return; }
     if (num >= 0x1000000) {
         dtu_log("[far] call into runtime-loaded driver at %06X (AX=%04X) - not supported, returning error", num & 0xFFFFFF, AX);

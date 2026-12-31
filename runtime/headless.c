@@ -35,6 +35,7 @@ static void usage(void)
 
 int main(int argc, char **argv)
 {
+    { extern int32_t dtu_fvi_dbg; if (getenv("DTU_EDGELOG")) dtu_fvi_dbg = 1; }
     int gi = argc;
     char logpath[1200];
     for (int i = 1; i < argc; i++) {
@@ -52,7 +53,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--no-frame-rules")) io_frame_rules = 0;
         else if (!strcmp(argv[i], "--creature-stuck")) io_creature_stuck = 1;
         else if (!strcmp(argv[i], "--orig-rules")) dtu_rule_thac0 = dtu_rule_level_hp = dtu_rule_haste = dtu_rule_stoneskin = dtu_rule_timers = dtu_rule_cure = dtu_rule_creature_str = dtu_rule_backstab = dtu_rule_thief_points = 0;
-        else if (!strcmp(argv[i], "--orig-levels")) dtu_lvl_body = dtu_lvl_drow5 = dtu_lvl_guild = dtu_lvl_keys = dtu_lvl_prison = dtu_lvl_scenery = 0;
+        else if (!strcmp(argv[i], "--orig-levels")) dtu_lvl_body = dtu_lvl_drow5 = dtu_lvl_guild = dtu_lvl_keys = dtu_lvl_prison = dtu_lvl_scenery = dtu_lvl_edges = dtu_lvl_ending = dtu_lvl_flags = 0;
         else if (!strcmp(argv[i], "--menu-key-delay") && i + 1 < argc) io_menu_key_delay = atoi(argv[++i]);
         else if (!strcmp(argv[i], "--mouse") && i + 1 < argc) {
             double t; int x, y, b;

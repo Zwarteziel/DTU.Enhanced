@@ -5,6 +5,7 @@
    Many of these defects were found and documented by ASCENT-DTU (Jon
    Tamayo, github.com/vorvek/ASCENT-DTU); each one was checked again in the
    code of DTUGAME.EXE 1.3 before it was changed here. */
+#include <math.h>
 #include "dtu.h"
 #include <string.h>
 #include <stdlib.h>
@@ -26,8 +27,13 @@ int32_t dtu_lvl_guild = 1;          /* the Shadow Thieves leave a member of the 
 int32_t dtu_lvl_keys = 1;           /* a door opened with a key does not lock again (0x94D0E) */
 int32_t dtu_lvl_prison = 1;         /* the prison of the Shadow Thieves takes each item once (0xAA47B) */
 int32_t dtu_lvl_scenery = 1;        /* scenery keeps its hit points when you come back to a level (0xBB01A) */
+int32_t dtu_lvl_ending = 1;         /* the end sequence also runs without digital sound (0xA6A36) */
+int32_t dtu_lvl_flags = 1;          /* a new character starts with the global script flags cleared (0x8C00D) */
+int32_t dtu_lvl_edges = 1;          /* the edge of a wall stops a body only where the body reaches it (0x3E9EF) */
 
 /* scratch for the replacements */
+uint32_t dtu_fvi_newp, dtu_fvi_p0, dtu_fvi_p1, dtu_fvi_face, dtu_fvi_nv, dtu_fvi_rad, dtu_fvi_vl, dtu_fvi_seg, dtu_fvi_side;
+int32_t dtu_fvi_dbg = 0;    /* DTU_EDGELOG: every result of check_line_to_face near the player is logged */
 int32_t dtu_backstab_ok, dtu_guild_keep, dtu_mirt_level, dtu_scenery_hp, dtu_cure_before;
 uint8_t dtu_prison_item[16];
 int32_t dtu_prison_count;
@@ -120,4 +126,88 @@ void rules_frame(void)
         if (!h_pm && *t > 0) { h_pm = pm; h_base = *t; h_set = *t / 2; *t = h_set;
             if (dtu_verbose >= 1) dtu_log("[rules] Haste: attack time %.2f -> %.2f s", h_base / 65536.0, h_set / 65536.0); }
     }
+}
+
+/* check_line_to_face (0x3E8FD) asks check_sphere_to_face (0x3E7D9) about the
+   point where the sphere touches the plane of a face. A point out of the face
+   is a hit when it lies within the radius of an edge, in the plane, even if
+   the sphere never comes that near the edge. Two leaning walls whose planes
+   cross an opening close it: IBBALAR segment 496, the way out of the cell of
+   the Ruby of Kossuth (planes 3.54 from the axis, the player's wall radius is
+   larger). With dtu_lvl_edges such an edge hit counts only when the sphere
+   reaches an edge of the face on its way from p0 to p1 (as in ASCENT,
+   Dtu_fix_face_edge); the hit point is then the place of that contact.
+   Only for a radius of 2.0 and more (the player 4.19 and 4.59, creatures);
+   the lines of sight of the creatures (1.0) keep the test of the game.
+   EAX = 2 (IT_EDGE) on entry; the arguments were saved by the replacements. */
+static double sweep_edge(const int32_t *p0, const int32_t *p1, const int32_t *v0, const int32_t *v1, double r)
+{
+    double e[3], m[3], w[3], wp[3], mp[3], len = 0, we = 0, me = 0;
+    for (int i = 0; i < 3; i++) {
+        e[i] = (v1[i] - v0[i]) / 65536.0; m[i] = (p1[i] - p0[i]) / 65536.0; w[i] = (p0[i] - v0[i]) / 65536.0;
+        len += e[i] * e[i];
+    }
+    len = sqrt(len);
+    if (len < 1e-6) return -1;
+    for (int i = 0; i < 3; i++) { e[i] /= len; we += w[i] * e[i]; me += m[i] * e[i]; }
+    double a = 0, b = 0, c = -r * r, t;
+    for (int i = 0; i < 3; i++) {
+        wp[i] = w[i] - we * e[i]; mp[i] = m[i] - me * e[i];
+        a += mp[i] * mp[i]; b += 2 * wp[i] * mp[i]; c += wp[i] * wp[i];
+    }
+    if (c <= 0) { if (b >= 0) return -1; t = 0; }     /* on the edge at p0: a hit only when moving toward it */
+    else {
+        if (a < 1e-9 || b >= 0) return -1;
+        double disc = b * b - 4 * a * c;
+        if (disc < 0) return -1;
+        t = (-b - sqrt(disc)) / (2 * a);
+        if (t < 0 || t > 1) return -1;
+    }
+    double s = we + t * me;                             /* an end of the edge is no hit */
+    return (s < 0 || s > len) ? -1 : t;
+}
+
+void frame_face_edge(dtu_regs *r)
+{
+    if (dtu_fvi_dbg > 0) {
+        uint32_t po = *(volatile uint32_t *)DATA(0x30DF14);
+        const int32_t *pp = po ? (const int32_t *)((uint8_t *)PTR(po) + 0x14) : NULL, *q0 = (const int32_t *)PTR(dtu_fvi_p0), *q1 = (const int32_t *)PTR(dtu_fvi_p1);
+        if (pp && abs(q0[0] - pp[0]) < 0x20000 && abs(q0[2] - pp[2]) < 0x20000 && EAX)
+            dtu_log("[fvi] seg %d side %d face %d rad %.2f p0 %.2f %.2f %.2f p1 %.2f %.2f %.2f -> %d", (int)((dtu_fvi_seg - ADDR(DATA(0x2206A4))) / 0x218), dtu_fvi_side, dtu_fvi_face,
+                (int32_t)dtu_fvi_rad / 65536.0, q0[0] / 65536.0, q0[1] / 65536.0, q0[2] / 65536.0, q1[0] / 65536.0, q1[1] / 65536.0, q1[2] / 65536.0, (int)EAX);
+        if (EAX != 2 || !dtu_lvl_edges) return;
+    }
+    int32_t rad = (int32_t)dtu_fvi_rad;
+    int nv = (int)dtu_fvi_nv, f = (int)dtu_fvi_face;
+    if (rad < 0x20000 || nv < 3 || nv > 4 || f < 0 || f > 1) return;     /* bodies only: not the rays of sight (1.0) or small shots */
+    const int32_t *vl = (const int32_t *)PTR(dtu_fvi_vl);
+    const int32_t *p0 = (const int32_t *)PTR(dtu_fvi_p0), *p1 = (const int32_t *)PTR(dtu_fvi_p1);
+    const int32_t *verts = (const int32_t *)DATA(0x215D84);
+    double best = 2;
+    for (int k = 0; k < nv; k++) {
+        int a = vl[f * 3 + k], b = vl[f * 3 + (k + 1) % nv];
+        if (a < 0 || b < 0 || a >= 4000 || b >= 4000) return;
+        double t = sweep_edge(p0, p1, verts + a * 3, verts + b * 3, rad / 65536.0);
+        if (t >= 0 && t < best) best = t;
+    }
+    {   static int lg = -1, n;
+        if (lg < 0) lg = getenv("DTU_EDGELOG") != NULL;
+        if (lg && n++ < 4000) dtu_log("[edge] rad %.2f face %d nv %d p0 %.2f %.2f %.2f p1 %.2f %.2f %.2f -> %s %.3f", rad / 65536.0, f, nv,
+            p0[0] / 65536.0, p0[1] / 65536.0, p0[2] / 65536.0, p1[0] / 65536.0, p1[1] / 65536.0, p1[2] / 65536.0, best > 1 ? "none" : "hit", best);
+    }
+    if (best > 1) { EAX = 0; return; }                  /* IT_NONE */
+    int32_t *np = (int32_t *)PTR(dtu_fvi_newp);
+    for (int i = 0; i < 3; i++) np[i] = p0[i] + (int32_t)lround((double)(p1[i] - p0[i]) * best);
+}
+
+/* MakePlayer (0x8BEBC) clears the 19 mission flags (0x5ADC9) but not the 256
+   global script flags in the player record (P+0x1A33, 0x1D4D4F), so a new
+   character made after another one in the same session inherited its story
+   (D-078; ASCENT Dtu_fix_script_new_char). */
+void rules_new_character(void)
+{
+    int32_t idx = *(volatile int32_t *)DATA(0x13B924);
+    if (idx < 0 || idx > 7) return;
+    memset(DATA(0x1D4D4F + idx * 0x1B37), 0, 32);
+    if (dtu_verbose >= 1) dtu_log("[rules] new character: global script flags cleared");
 }

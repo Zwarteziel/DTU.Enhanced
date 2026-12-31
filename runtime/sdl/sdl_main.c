@@ -21,6 +21,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <math.h>
+#include <dirent.h>
+#include <sys/stat.h>
 
 #define APP_NAME "Undermountain Enhanced " DTU_VERSION " (build " DTU_BUILD ")"
 #define INI_NAME "dtu-enhanced.ini"
@@ -30,7 +33,7 @@ typedef struct {
     float mouse_speed, mouse_vertical;
     int menu_pointer;
     int volume;
-    int fps_limit, show_fps, physics_fps, menu_key_delay, ladder_fix, sprite_fix, persp_objects, far_detail, weapon_light, smooth_anim, dialog_keys, full_3d, creature_floor, step_gap, hit_sounds, music_hold, walk_speed;
+    int frame_pacing, fps_limit, show_fps, physics_fps, menu_key_delay, ladder_fix, sprite_fix, persp_objects, far_detail, weapon_light, smooth_anim, dialog_keys, full_3d, creature_floor, step_gap, hit_sounds, music_hold, walk_speed;
     int one_hit, creature_shots, frame_rules, creature_stuck;
     char args[256], cd_path[1024];
 } Config;
@@ -38,11 +41,11 @@ typedef struct {
 static Config cfg = {
     .fullscreen = 0, .width = 1280, .height = 960, .shader = SHADER_CRT_AUTO, .scale = 2, .aspect = 1, .vsync = 1,
     .mouse_speed = 1.0f, .mouse_vertical = 1.25f, .menu_pointer = 1, .volume = 100,
-    .fps_limit = 60, .show_fps = 1, .physics_fps = 20, .menu_key_delay = 300, .ladder_fix = 1, .sprite_fix = 1,
+    .fps_limit = 60, .frame_pacing = 1, .show_fps = 1, .physics_fps = 20, .menu_key_delay = 300, .ladder_fix = 1, .sprite_fix = 1,
     .persp_objects = 1, .far_detail = 1, .weapon_light = 1, .smooth_anim = 1, .dialog_keys = 1, .full_3d = 1,
     .creature_floor = 1, .step_gap = 200, .hit_sounds = 1, .music_hold = 1, .walk_speed = 100,
     .one_hit = 1, .creature_shots = 1, .frame_rules = 1, .creature_stuck = 0,
-    .args = "-nosound", .cd_path = "",
+    .args = "", .cd_path = "",
 };
 static SDL_Window *win;
 static CrtGL *gl;
@@ -72,6 +75,11 @@ static const char *INI_TEXT =
     "; frames per second of the game: 0 = no limit. DTU was made for at most\n"
     "; 150 fps; above that its clock runs too fast (turning, movement)\n"
     "fps_limit = %d\n"
+    "; 1 = with vsync, the frame rate is the one nearest fps_limit (at most 150)\n"
+    ";     that divides the refresh rate of the monitor (144 Hz: 72, 165 Hz: 55,\n"
+    ";     60, 120 and 240 Hz: 60), and the frames keep step with the refreshes:\n"
+    ";     every frame stays on the screen equally long. 0 = fps_limit as it is\n"
+    "frame_pacing = %d\n"
     "; 1 = show the frame rate in the window title\n"
     "show_fps = %d\n"
     "[graphics]\n"
@@ -208,14 +216,24 @@ static const char *INI_TEXT =
     "; 1 = objects keep their hit points when you come back to a level; in the\n"
     ";     original they all had 1 hit point then\n"
     "scenery_restore = %d\n"
+    "; 1 = the edge of a wall stops you only where you really touch it; in the\n"
+    ";     original you could not leave the cell of the Ruby of Kossuth (Ibbalar)\n"
+    "wall_edges = %d\n"
+    "; 1 = the end of the game (the last movie and the credits) also comes\n"
+    ";     without digital sound; the original skipped it then\n"
+    "ending_without_sound = %d\n"
+    "; 1 = a new character starts the story afresh; in the original the script\n"
+    ";     flags of a character played before (in the same session) stayed set\n"
+    "new_character_flags = %d\n"
     "[game]\n"
     "; walking and strafing speed of the player in percent (100 = original)\n"
     "walk_speed = %d\n"
     "; arguments for the game (DTU -help lists them)\n"
     "args = %s\n"
-    "; folder with the contents of the CD-ROM (the CD root or its folder DTU).\n"
-    "; Empty: the folder _CD next to this program (in the game folder), the CDPath of DTU.CFG,\n"
-    "; or any CD drive (also a mounted ISO/CUE image) that holds the game's CD.\n"
+    "; the CD-ROM: a folder with its contents (the CD root or its folder DTU), or an\n"
+    "; image of it (.iso, .cue with its .bin, or GOG's .gog with .bdn or .ins).\n"
+    "; Empty: the folder _CD next to this program (a copy of the CD or an image in it),\n"
+    "; the CDPath of DTU.CFG, an image in the game folder, or any CD drive.\n"
     "cd_path = %s\n";
 
 static const char *shader_names[] = { "none", "crt-auto", "crt-1080p", "crt-1440p", "crt-4k" };
@@ -292,7 +310,7 @@ static int write_config(const char *path)
     FILE *f = fopen(path, "w");
     if (!f) return 0;
     fprintf(f, INI_TEXT, cfg.fullscreen, cfg.width, cfg.height, shader_names[cfg.shader],
-            scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.show_fps,
+            scale_names[cfg.scale], cfg.aspect, cfg.vsync, cfg.fps_limit, cfg.frame_pacing, cfg.show_fps,
             cfg.sprite_fix, cfg.persp_objects, cfg.far_detail, cfg.weapon_light, cfg.smooth_anim, cfg.full_3d, cfg.creature_floor,
             cfg.mouse_speed, cfg.mouse_vertical, cfg.menu_pointer,
             cfg.menu_key_delay, cfg.dialog_keys,
@@ -300,7 +318,7 @@ static int write_config(const char *path)
             cfg.frame_rules, cfg.physics_fps, cfg.one_hit, cfg.creature_shots, cfg.creature_stuck, cfg.ladder_fix, cfg.step_gap,
             dtu_rule_thac0, dtu_rule_level_hp, dtu_rule_haste, dtu_rule_stoneskin, dtu_rule_timers, dtu_rule_cure,
             dtu_rule_creature_str, dtu_rule_backstab, dtu_rule_thief_points,
-            dtu_lvl_body, dtu_lvl_drow5, dtu_lvl_guild, dtu_lvl_keys, dtu_lvl_prison, dtu_lvl_scenery,
+            dtu_lvl_body, dtu_lvl_drow5, dtu_lvl_guild, dtu_lvl_keys, dtu_lvl_prison, dtu_lvl_scenery, dtu_lvl_edges, dtu_lvl_ending, dtu_lvl_flags,
             cfg.walk_speed, cfg.args, cfg.cd_path);
     pad_write_config(f);
     return fclose(f) == 0;
@@ -308,11 +326,11 @@ static int write_config(const char *path)
 
 /* every setting of INI_TEXT; a file without one of them is written anew */
 static const char *const ini_keys[] = {
-    "fullscreen", "width", "height", "shader", "scale", "aspect", "vsync", "fps_limit", "show_fps",
+    "fullscreen", "width", "height", "shader", "scale", "aspect", "vsync", "fps_limit", "frame_pacing", "show_fps",
     "sprite_fix", "perspective_objects", "far_detail", "weapon_light", "smooth_animation", "full_lines_3d", "creature_floor",
     "speed", "vertical", "menu_pointer", "menu_key_delay", "dialog_keys", "volume", "hit_sounds", "music_hold",
     "frame_rules", "reference_fps", "one_hit", "creature_shots", "creature_stuck", "ladder_fix", "footstep_gap",
-    "thac0_start", "level_hit_points", "haste", "stoneskin", "long_spells", "cure_keeps_aid", "creature_strength", "backstab", "thief_points", "body_width", "drow5_hatchling", "guild_members", "key_doors", "prison_items", "scenery_restore",
+    "thac0_start", "level_hit_points", "haste", "stoneskin", "long_spells", "cure_keeps_aid", "creature_strength", "backstab", "thief_points", "body_width", "drow5_hatchling", "guild_members", "key_doors", "prison_items", "scenery_restore", "wall_edges", "ending_without_sound", "new_character_flags",
     "walk_speed", "args", "cd_path", "controller",
 };
 /* the sections of INI_TEXT and the controller section, in this order; a file
@@ -336,6 +354,9 @@ static const struct { const char *key; int32_t *var; } rule_settings[] = {
     { "key_doors", &dtu_lvl_keys },
     { "prison_items", &dtu_lvl_prison },
     { "scenery_restore", &dtu_lvl_scenery },
+    { "wall_edges", &dtu_lvl_edges },
+    { "ending_without_sound", &dtu_lvl_ending },
+    { "new_character_flags", &dtu_lvl_flags },
 };
 static int rule_setting(const char *k, const char *v)
 {
@@ -370,6 +391,7 @@ static void load_config(const char *path)
         else if (!strcmp(k, "aspect")) cfg.aspect = atoi(v);
         else if (!strcmp(k, "vsync")) cfg.vsync = atoi(v);
         else if (!strcmp(k, "fps_limit")) cfg.fps_limit = atoi(v) > 0 ? atoi(v) : 0;
+        else if (!strcmp(k, "frame_pacing")) cfg.frame_pacing = atoi(v) != 0;
         else if (!strcmp(k, "show_fps")) cfg.show_fps = atoi(v);
         else if (!strcmp(k, "physics_fps") || !strcmp(k, "reference_fps")) {    /* physics_fps: the name until 1.1.3 */
             cfg.physics_fps = atoi(v) > 0 ? atoi(v) : 0;
@@ -410,6 +432,14 @@ static void load_config(const char *path)
        is kept as dtu-enhanced.ini.bak */
     int missing = 0;
     for (int i = 0; i < N_INI_KEYS; i++) if (!seen[i]) missing++;
+    /* until 1.1.4 the default arguments were -nosound, and without digital
+       sound the game never reaches its end sequence (0x2EF31 at 0xA6A2F); a
+       file without wall_edges (1.1.5) gets the new default once */
+    for (int i = 0; i < N_INI_KEYS; i++)
+        if (!seen[i] && !strcmp(ini_keys[i], "wall_edges") && !strcmp(cfg.args, "-nosound")) {
+            cfg.args[0] = 0;
+            dtu_log("[sdl] args: the old default -nosound is removed (digital sound on)");
+        }
     if (missing || old_layout || strcmp(found, ini_sections)) {
         char bak[1300];
         snprintf(bak, sizeof bak, "%s.bak", path);
@@ -557,6 +587,43 @@ static void game_thread(void *arg)
     (void)arg;
     game_code = dtu_core_run();
     game_done = 1;
+}
+
+/* Frame pacing (from ZWZ.DOS.Enhanced.Core): with vsync the main loop runs at
+   the refresh rate of the monitor. Where fps_limit does not divide it (60 fps
+   on 144 Hz) the frames stay on the screen for 2 and 3 refreshes by turns and
+   the motion judders. With frame_pacing the game runs at refresh / n, n the
+   whole number of refreshes per frame that comes nearest fps_limit with at
+   most 150 fps (DTU's clock is made for that), and io.c starts each frame
+   just after a refresh. Only while the refreshes are seen to come at the rate
+   of the display mode (within 8%); checked twice a second. */
+static void frame_pacing_update(void)
+{
+    static double last, avg, check_at;
+    static int told_n = -1;
+    double t = plat_now(), dt = t - last;
+    last = t;
+    if (dt > 0 && dt < 0.1) avg = avg > 0 ? avg * 0.95 + dt * 0.05 : dt;
+    io_vsync_t = t;
+    if (check_at == 0) check_at = t + 1.0;     /* the measured rate settles first */
+    if (t < check_at) return;
+    check_at = t + 0.5;
+    double hz = 0;
+    const SDL_DisplayMode *dm = win ? SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(win)) : NULL;
+    if (dm && dm->refresh_rate > 0) hz = dm->refresh_rate;
+    int n = 0;
+    if (cfg.frame_pacing && cfg.vsync && cfg.fps_limit > 0 && hz >= 30 && avg > 0 && fabs(avg * hz - 1.0) <= 0.08) {
+        n = (int)(hz / cfg.fps_limit + 0.5);
+        if (n < 1) n = 1;
+        while (hz / n > 150) n++;
+    }
+    if (n) { io_pace_refresh = 1.0 / hz; io_pace_period = n / hz; }
+    else io_pace_period = 0;
+    if (n != told_n) {
+        told_n = n;
+        if (n) dtu_log("[sdl] frame pacing: %.2f Hz, %.2f fps (%d refreshes per frame)", hz, hz / n, n);
+        else if (cfg.frame_pacing) dtu_log("[sdl] frame pacing off (vsync %d, display %.2f Hz, measured %.2f Hz): fps_limit %d as it is", cfg.vsync, hz, avg > 0 ? 1.0 / avg : 0, cfg.fps_limit);
+    }
 }
 
 static void present(void)
@@ -707,7 +774,9 @@ static void check_game_version(void)
    next to the exe (until 1.1.3 _CD\DTU\_CDFILES, still accepted), the CDPath of DTU.CFG if it exists on this PC, the game
    folder itself if it holds the CD files, and any CD drive (also a mounted
    ISO/CUE image) that holds DTU\DTU.INI. Each may also be the CD's folder DTU
-   itself; dos.c then takes D:\DTU as that folder. */
+   itself; dos.c then takes D:\DTU as that folder. Since 1.1.5 a CD image file
+   (.iso, .cue with its .bin, GOG's .gog with .bdn or .ins) works too: as
+   cd_path, or found in the folder _CD or the game folder; dos.c reads it. */
 static int has_file(const char *dir, const char *name)
 {
     char p[1300];
@@ -717,9 +786,43 @@ static int has_file(const char *dir, const char *name)
     return f != NULL;
 }
 static int is_cd_root(const char *dir) { return has_file(dir, "DTU/DTU.INI") || has_file(dir, "DTU/HMC.COW"); }
+/* a CD image in a folder: cue sheets first (they name the .bin), then .iso,
+   then raw images */
+static int use_cd_image_in(const char *dir, const char *how)
+{
+    static const char *const order[] = { ".cue", ".bdn", ".ins", ".iso", ".gog", ".bin", ".img" };
+    for (size_t k = 0; k < sizeof order / sizeof order[0]; k++) {
+        DIR *dd = opendir(dir);
+        struct dirent *de;
+        if (!dd) return 0;
+        while ((de = readdir(dd))) {
+            const char *e = strrchr(de->d_name, '.');
+            if (!e || SDL_strcasecmp(e, order[k])) continue;
+            char p[1300];
+            snprintf(p, sizeof p, "%s/%s", dir, de->d_name);
+            if (dos_cd_image_ok(p)) {
+                closedir(dd);
+                snprintf(dtu_cd_dir, sizeof dtu_cd_dir, "%s", p);
+                dtu_log("[cd] %s: the image %s", how, p);
+                return 1;
+            }
+            dtu_log("[cd] %s: %s is not an image of the CD of the game", how, p);
+        }
+        closedir(dd);
+    }
+    return 0;
+}
 static int use_cd(const char *dir, const char *how)
 {
     char d[1100];
+    if (dos_is_cd_image(dir)) {
+        struct stat st;
+        if (stat(dir, &st) == 0 && !(st.st_mode & S_IFDIR)) {
+            if (dos_cd_image_ok(dir)) { snprintf(dtu_cd_dir, sizeof dtu_cd_dir, "%s", dir); dtu_log("[cd] %s: the image %s", how, dir); return 1; }
+            dtu_log("[cd] %s: %s is not an image of the CD of the game", how, dir);
+            return 0;
+        }
+    }
     snprintf(d, sizeof d, "%s", dir);
     size_t n = strlen(d);
     while (n > 3 && (d[n - 1] == '/' || d[n - 1] == '\\')) d[--n] = 0;   /* keep "E:\" */
@@ -745,6 +848,7 @@ static void find_cd(void)
     if (cfg.cd_path[0]) dtu_log("[cd] cd_path %s does not hold the CD (no DTU\\DTU.INI)", cfg.cd_path);
     snprintf(p, sizeof p, "%s/_CD", dtu_game_dir);
     if (use_cd(p, "the folder _CD next to the program")) goto done;
+    if (use_cd_image_in(p, "the folder _CD next to the program")) goto done;
     snprintf(p, sizeof p, "%s/_CD/DTU/_CDFILES", dtu_game_dir);                 /* the place until 1.1.3 */
     if (use_cd(p, "next to the program")) goto done;
     snprintf(p, sizeof p, "%s/DTU.CFG", dtu_game_dir);
@@ -758,6 +862,7 @@ static void find_cd(void)
         fclose(f);
     }
     if (use_cd(dtu_game_dir, "in the game folder")) goto done;          /* the game installed into a copy of the CD */
+    if (use_cd_image_in(dtu_game_dir, "in the game folder")) goto done;  /* GOG: the image next to the game */
 #ifdef _WIN32
     for (char l = 'D'; l <= 'Z'; l++) {
         char root[4] = { l, ':', '\\', 0 };
@@ -773,9 +878,9 @@ static void find_cd(void)
         };
         const SDL_MessageBoxData box = { SDL_MESSAGEBOX_WARNING, NULL, APP_NAME,
             "The CD of Descent to Undermountain was not found. The game reads its levels from it.\n\n"
-            "Insert the CD or mount its image (ISO or CUE), or copy the contents of the CD to the folder "
-            "_CD next to DTU-Enhanced.exe (in the game folder), or set cd_path in dtu-enhanced.ini to the folder "
-            "with the contents of the CD.", 2, b, NULL };
+            "Insert the CD or mount its image, or put the image of the CD (ISO, or CUE with BIN) or a copy "
+            "of its contents in the folder _CD next to DTU-Enhanced.exe (in the game folder), or set cd_path "
+            "in dtu-enhanced.ini to the image or to the folder with the contents of the CD.", 2, b, NULL };
         int choice = 0;
         SDL_Init(SDL_INIT_VIDEO);
         if (!SDL_ShowMessageBox(&box, &choice)) choice = 1;
@@ -926,6 +1031,7 @@ int main(int argc, char **argv)
             last_loop = tn;
         }
         present();
+        frame_pacing_update();
         if (cfg.show_fps && plat_now() >= title_at) {
             /* only while the 3D view runs (the menus do not pass the frame hook) */
             static unsigned long last_frames;
@@ -938,7 +1044,8 @@ int main(int argc, char **argv)
                 shown = 0;
             } else {
                 last_frames = fr; shown = 1;
-                if (cfg.fps_limit > 0) snprintf(title, sizeof title, "%s - %.0f fps (limit %d)", APP_NAME, io_fps, cfg.fps_limit);
+                if (io_pace_period > 0) snprintf(title, sizeof title, "%s - %.0f fps (limit %.4g, paced to %.0f Hz)", APP_NAME, io_fps, 1.0 / io_pace_period, 1.0 / io_pace_refresh);
+                else if (cfg.fps_limit > 0) snprintf(title, sizeof title, "%s - %.0f fps (limit %d)", APP_NAME, io_fps, cfg.fps_limit);
                 else snprintf(title, sizeof title, "%s - %.0f fps", APP_NAME, io_fps);
                 SDL_SetWindowTitle(win, title);
             }

@@ -2,7 +2,7 @@
 
 # Descent to Undermountain Enhanced
 
-Version 1.1.4
+Version 1.1.5
 
 DTU Enhanced is a native Windows version of **Descent to Undermountain** 
 a 1998 MS-DOS game made by Interplay. It fixes a number of long-standing
@@ -32,6 +32,7 @@ minute). You can also build everything yourself (see *Building*).
 - Fixed several bugs in the implementation of the AD&D 2e ruleset (THAC0 of a new character, Haste, Stone Skin, long-running spells, backstab and more; `[rules]` in the ini file);
 - Fixed bugs in levels and scripts: the Shadow Thieves attacking members of their own guild, key doors locking again, items lost in their prison, a passage some characters could not climb, and more (`[levels]` in the ini file);
 - Fixed original bug where using ladders got you stuck;
+- Fixed original bugs that could stop you from finishing the game: the end sequence was skipped without digital sound, and the cell of the Ruby of Kossuth could not be left;
 - Dialogs can be selected with number keys;
 - Game controller support;
 - Adjustable walking speed (`walk_speed` in the ini file);
@@ -47,6 +48,7 @@ minute). You can also build everything yourself (see *Building*).
 - Fixed original textures on beds and tables being drawn in incorrect perspective;
 - Fixed original water-sprites creating white flashes in viewport while wading;
 - Added a mouse pointer for menu's;
+- Frame pacing: the frame rate follows the refresh rate of the monitor, so every frame stays on the screen equally long;
 
 
 **Sound:**
@@ -62,11 +64,13 @@ minute). You can also build everything yourself (see *Building*).
 2. Download the zip of the [latest release](https://github.com/Zwarteziel/DTU.Enhanced/releases)
    and unpack it into the game folder (the folder with `DTUGAME.EXE`). You get
    `DTU-Enhanced.exe`, `SDL3.dll` and a folder `enhanced`.
-3. The game reads its levels from the CD. Insert the CD or mount its image (ISO
-   or CUE): the program finds it by itself. A copy of the CD on disk works too:
-   copy it to the folder `_CD` next to the exe (in the game folder), or set `cd_path` in
-   `dtu-enhanced.ini` to the folder with the copy (the CD root or its `DTU`
-   folder).
+3. The game reads its levels from the CD. Insert the CD or mount its image:
+   the program finds it by itself. An image file of the CD works without
+   mounting it (ISO, CUE with BIN, or the GOG files): put it in the folder `_CD`
+   next to the exe (in the game folder), or leave it in the game folder. A copy
+   of the CD on disk works too: copy it to the folder `_CD`. Or set `cd_path`
+   in `dtu-enhanced.ini` to the image or to the folder with the copy (the CD
+   root or its `DTU` folder).
 4. Start `DTU-Enhanced.exe`. The first time, a small window shows how the game
    is prepared from your `DTUGAME.EXE`; the result is kept in
    `enhanced\cache` and made again only when `DTUGAME.EXE` or the program
